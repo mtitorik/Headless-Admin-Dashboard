@@ -1,0 +1,319 @@
+"use client";
+
+import * as React from "react";
+import { ShieldCheck } from "lucide-react";
+import { adminFetch } from "@/lib/admin-client";
+import { Button } from "@/components/ui/button";
+import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+
+interface StoreSettings {
+  storeName: string;
+  currencyCode: string;
+  currencySymbol: string;
+  stockReservationMinutes: number;
+  requirePrepaidDeliveryFee: boolean;
+  refundsEnabled: boolean;
+  returnWindowDays: number;
+  coinsPerCurrencyUnit: string;
+  coinRedemptionValue: string;
+}
+
+export default function AdminSettingsPage() {
+  const [settings, setSettings] = React.useState<StoreSettings | null>(null);
+  const [totpEnabled, setTotpEnabled] = React.useState(false);
+  const [totpSetup, setTotpSetup] = React.useState<{
+    secret: string;
+    otpauthUri: string;
+  } | null>(null);
+  const [totpCode, setTotpCode] = React.useState("");
+  const [message, setMessage] = React.useState<string | null>(null);
+  const [error, setError] = React.useState<string | null>(null);
+  const [saving, setSaving] = React.useState(false);
+
+  React.useEffect(() => {
+    void (async () => {
+      try {
+        const [s, me] = await Promise.all([
+          adminFetch<StoreSettings>("/api/admin/settings"),
+          adminFetch<{ user: { totpEnabled: boolean } }>("/api/admin/auth/me"),
+        ]);
+        setSettings(s);
+        setTotpEnabled(me.user.totpEnabled);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to load settings");
+      }
+    })();
+  }, []);
+
+  async function saveSettings(e: React.FormEvent) {
+    e.preventDefault();
+    if (!settings) return;
+    setSaving(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const updated = await adminFetch<StoreSettings>("/api/admin/settings", {
+        method: "PUT",
+        body: JSON.stringify(settings),
+      });
+      setSettings(updated);
+      setMessage("Store settings updated and logged to audit trail.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save settings");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function startTotp() {
+    setError(null);
+    try {
+      const res = await adminFetch<{ secret: string; otpauthUri: string }>(
+        "/api/admin/auth/2fa",
+        { method: "POST", body: JSON.stringify({ action: "setup" }) }
+      );
+      setTotpSetup(res);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "2FA setup failed");
+    }
+  }
+
+  async function confirmTotp(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    try {
+      await adminFetch("/api/admin/auth/2fa", {
+        method: "POST",
+        body: JSON.stringify({ action: "enable", code: totpCode }),
+      });
+      setTotpEnabled(true);
+      setTotpSetup(null);
+      setTotpCode("");
+      setMessage("TOTP 2FA enabled for your staff account.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Invalid TOTP code");
+    }
+  }
+
+  async function disableTotp() {
+    setError(null);
+    try {
+      await adminFetch("/api/admin/auth/2fa", {
+        method: "POST",
+        body: JSON.stringify({ action: "disable" }),
+      });
+      setTotpEnabled(false);
+      setMessage("TOTP 2FA disabled.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to disable 2FA");
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-xl font-semibold tracking-tight text-zinc-950">
+          Store Settings &amp; 2FA Security
+        </h1>
+        <p className="text-sm text-zinc-500">
+          Configure single-tenant checkout rules, return windows, loyalty coins, and optional TOTP 2FA.
+        </p>
+      </div>
+
+      {message ? (
+        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs text-emerald-800">
+          {message}
+        </div>
+      ) : null}
+      {error ? (
+        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-700">
+          {error}
+        </div>
+      ) : null}
+
+      <div className="grid gap-6 lg:grid-cols-3">
+        <Card className="lg:col-span-2">
+          <CardHeader>
+            <CardTitle>Store Configuration</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {!settings ? (
+              <p className="text-xs text-zinc-500">Loading settings...</p>
+            ) : (
+              <form onSubmit={saveSettings} className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-zinc-700">Store Name</label>
+                  <Input
+                    value={settings.storeName}
+                    onChange={(e) =>
+                      setSettings({ ...settings, storeName: e.target.value })
+                    }
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="space-y-1">
+                    <label className="text-xs font-medium text-zinc-700">Currency</label>
+                    <Input
+                      value={settings.currencyCode}
+                      onChange={(e) =>
+                        setSettings({ ...settings, currencyCode: e.target.value })
+                      }
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-medium text-zinc-700">Symbol</label>
+                    <Input
+                      value={settings.currencySymbol}
+                      onChange={(e) =>
+                        setSettings({ ...settings, currencySymbol: e.target.value })
+                      }
+                    />
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-zinc-700">
+                    Checkout Stock Reservation (Minutes)
+                  </label>
+                  <Input
+                    type="number"
+                    min={1}
+                    value={settings.stockReservationMinutes}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        stockReservationMinutes: Number(e.target.value),
+                      })
+                    }
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-zinc-700">
+                    Return Window (Days)
+                  </label>
+                  <Input
+                    type="number"
+                    min={0}
+                    value={settings.returnWindowDays}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        returnWindowDays: Number(e.target.value),
+                      })
+                    }
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-zinc-700">
+                    Coins Earned per Currency Unit
+                  </label>
+                  <Input
+                    value={settings.coinsPerCurrencyUnit}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        coinsPerCurrencyUnit: e.target.value,
+                      })
+                    }
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-zinc-700">
+                    Coin Redemption Value
+                  </label>
+                  <Input
+                    value={settings.coinRedemptionValue}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        coinRedemptionValue: e.target.value,
+                      })
+                    }
+                  />
+                </div>
+                <label className="flex items-center gap-2 text-xs font-medium text-zinc-700">
+                  <input
+                    type="checkbox"
+                    checked={settings.requirePrepaidDeliveryFee}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        requirePrepaidDeliveryFee: e.target.checked,
+                      })
+                    }
+                  />
+                  Require Prepaid Delivery Fee on COD
+                </label>
+                <label className="flex items-center gap-2 text-xs font-medium text-zinc-700">
+                  <input
+                    type="checkbox"
+                    checked={settings.refundsEnabled}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        refundsEnabled: e.target.checked,
+                      })
+                    }
+                  />
+                  Refunds Enabled (Manual Credit / Payout Only)
+                </label>
+                <div className="sm:col-span-2">
+                  <Button type="submit" disabled={saving}>
+                    {saving ? "Saving..." : "Save Store Settings"}
+                  </Button>
+                </div>
+              </form>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <div className="flex items-center justify-between">
+              <CardTitle className="flex items-center gap-2">
+                <ShieldCheck className="h-4 w-4" /> Staff 2FA (TOTP)
+              </CardTitle>
+              <Badge variant={totpEnabled ? "success" : "secondary"}>
+                {totpEnabled ? "Enabled" : "Disabled"}
+              </Badge>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-3 text-xs text-zinc-600">
+            {totpEnabled ? (
+              <>
+                <p>Your account requires a 6-digit TOTP authenticator code at sign-in.</p>
+                <Button variant="destructive" size="sm" onClick={disableTotp}>
+                  Disable 2FA
+                </Button>
+              </>
+            ) : totpSetup ? (
+              <form onSubmit={confirmTotp} className="space-y-3">
+                <p>Add this Base32 secret to Google Authenticator / 1Password:</p>
+                <code className="block break-all rounded bg-zinc-100 p-2 font-mono text-[11px] text-zinc-900">
+                  {totpSetup.secret}
+                </code>
+                <Input
+                  required
+                  maxLength={6}
+                  placeholder="Enter 6-digit code to verify"
+                  value={totpCode}
+                  onChange={(e) => setTotpCode(e.target.value)}
+                />
+                <Button type="submit" size="sm" className="w-full">
+                  Verify &amp; Enable 2FA
+                </Button>
+              </form>
+            ) : (
+              <>
+                <p>Protect your staff login with RFC 6238 time-based one-time passwords.</p>
+                <Button variant="outline" size="sm" onClick={startTotp}>
+                  Setup TOTP 2FA
+                </Button>
+              </>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}
