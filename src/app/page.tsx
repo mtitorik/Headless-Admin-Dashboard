@@ -4,7 +4,7 @@ export default function HomePage() {
   return (
     <main className="mx-auto flex min-h-screen max-w-3xl flex-col items-center justify-center px-6 py-16 text-center">
       <span className="rounded-full border border-zinc-200 bg-white px-3 py-1 text-xs font-medium text-zinc-600 shadow-xs">
-        Phase 2 — Auth, Media &amp; Typed CMS Active
+        v1 Complete — All 6 Phases Active
       </span>
       <h1 className="mt-4 text-3xl font-semibold tracking-tight text-zinc-950">
         Headless Single-Tenant E-Commerce Engine

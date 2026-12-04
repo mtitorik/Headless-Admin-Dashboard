@@ -33,7 +33,7 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/admin/wallets", label: "Wallets", icon: Wallet },
   { href: "/admin/orders", label: "Orders", icon: ShoppingCart },
   { href: "/admin/returns", label: "Returns", icon: RotateCcw },
-  { href: "/admin/analytics", label: "Analytics", icon: BarChart3, upcoming: true },
+  { href: "/admin/analytics", label: "Analytics", icon: BarChart3 },
   { href: "/admin/settings", label: "Settings & 2FA", icon: Settings },
   { href: "/admin/audit-logs", label: "Audit Logs", icon: ShieldCheck },
 ];

@@ -48,7 +48,7 @@ export default async function AdminOverviewPage() {
             {settings.storeName} — Admin Overview
           </h1>
           <p className="text-sm text-zinc-500">
-            Phase 2 Active: Staff Auth + RBAC + 2FA, Sharp WebP Media Pipeline, and Typed CMS.
+            All 6 phases active: Auth/2FA, Sharp Media, Typed CMS, Catalog/Variants, Phone Wallets, Checkout Reservations, Fulfillment/Returns, and Net Profit Analytics.
           </p>
         </div>
         <div className="flex items-center gap-2">

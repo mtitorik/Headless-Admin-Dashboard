@@ -1,0 +1,15 @@
+import { type NextRequest } from "next/server";
+import { requireAdminApi } from "@/lib/admin-auth";
+import { handleApiError, ok } from "@/lib/api-response";
+import { getAnalyticsOverview } from "@/modules/analytics/analytics.service";
+
+export async function GET(req: NextRequest) {
+  try {
+    await requireAdminApi(req, { resource: "analytics", action: "read" });
+    const daysParam = Number(req.nextUrl.searchParams.get("days") ?? "30");
+    const days = Number.isFinite(daysParam) ? daysParam : 30;
+    return ok(await getAnalyticsOverview(days));
+  } catch (err) {
+    return handleApiError(err);
+  }
+}
