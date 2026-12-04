@@ -27,7 +27,7 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { href: "/admin", label: "Overview", icon: LayoutDashboard },
   { href: "/admin/cms", label: "Typed CMS", icon: FileText },
-  { href: "/admin/catalog", label: "Catalog", icon: Package, upcoming: true },
+  { href: "/admin/catalog", label: "Catalog", icon: Package },
   { href: "/admin/orders", label: "Orders", icon: ShoppingCart, upcoming: true },
   { href: "/admin/analytics", label: "Analytics", icon: BarChart3, upcoming: true },
   { href: "/admin/settings", label: "Settings & 2FA", icon: Settings },
