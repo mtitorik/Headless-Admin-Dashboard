@@ -13,6 +13,7 @@ import {
   ShoppingCart,
   BarChart3,
   Wallet,
+  RotateCcw,
 } from "lucide-react";
 import { adminFetch } from "@/lib/admin-client";
 import { cn } from "@/lib/utils";
@@ -30,7 +31,8 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/admin/cms", label: "Typed CMS", icon: FileText },
   { href: "/admin/catalog", label: "Catalog", icon: Package },
   { href: "/admin/wallets", label: "Wallets", icon: Wallet },
-  { href: "/admin/orders", label: "Orders", icon: ShoppingCart, upcoming: true },
+  { href: "/admin/orders", label: "Orders", icon: ShoppingCart },
+  { href: "/admin/returns", label: "Returns", icon: RotateCcw },
   { href: "/admin/analytics", label: "Analytics", icon: BarChart3, upcoming: true },
   { href: "/admin/settings", label: "Settings & 2FA", icon: Settings },
   { href: "/admin/audit-logs", label: "Audit Logs", icon: ShieldCheck },
