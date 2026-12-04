@@ -1,0 +1,24 @@
+# Dependencies
+node_modules
+.pnp
+.pnp.*
+.yarn/*
+
+# Next.js
+.next/
+out/
+build/
+
+# Environment
+.env
+.env*.local
+
+# Local uploads (dev fallback storage)
+public/uploads/*
+!public/uploads/.gitkeep
+
+# Logs & misc
+*.log
+.DS_Store
+*.tsbuildinfo
+next-env.d.ts
