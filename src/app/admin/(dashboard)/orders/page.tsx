@@ -2,11 +2,25 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { FileText, Printer, RotateCcw, Search, Sparkles, Truck } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  FileText,
+  Plus,
+  Printer,
+  RotateCcw,
+  Search,
+  Sparkles,
+  Truck,
+} from "lucide-react";
 import { adminFetch } from "@/lib/admin-client";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { FloatingBulkDock } from "@/components/admin/floating-bulk-dock";
+import {
+  CreateOrderDrawer,
+  type CreatedManualOrder,
+} from "@/components/admin/create-order-drawer";
 import { SegmentedTabs } from "@/components/admin/segmented-tabs";
 import { SlideOverDrawer } from "@/components/admin/slide-over-drawer";
 import { StatusBadge } from "@/components/admin/status-badge";
@@ -56,14 +70,18 @@ type OrderTab =
   | "pending_restock_inspection"
   | "cancelled";
 
+const PAGE_SIZE = 20;
+
 export default function AdminOrdersPage() {
   const [allOrders, setAllOrders] = React.useState<AdminOrder[]>([]);
   const [statusTab, setStatusTab] = React.useState<OrderTab>("all");
   const [search, setSearch] = React.useState("");
+  const [page, setPage] = React.useState(1);
   const [selectedIds, setSelectedIds] = React.useState<string[]>([]);
   const [courierProvider, setCourierProvider] = React.useState("steadfast");
   const [notice, setNotice] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
+  const [createOpen, setCreateOpen] = React.useState(false);
 
   // Slide-over Order Status Receipt drawer (preserves receipt-04 UI!)
   const [drawerReceipt, setDrawerReceipt] =
@@ -95,6 +113,34 @@ export default function AdminOrdersPage() {
       );
     });
   }, [allOrders, statusTab, search]);
+
+  React.useEffect(() => {
+    setPage(1);
+  }, [statusTab, search]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredOrders.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+
+  const paginatedOrders = React.useMemo(() => {
+    const start = (currentPage - 1) * PAGE_SIZE;
+    return filteredOrders.slice(start, start + PAGE_SIZE);
+  }, [filteredOrders, currentPage]);
+
+  const pageNumbers = React.useMemo(() => {
+    const pages: Array<number | "ellipsis"> = [];
+    if (totalPages <= 7) {
+      for (let i = 1; i <= totalPages; i++) pages.push(i);
+      return pages;
+    }
+    pages.push(1);
+    if (currentPage > 3) pages.push("ellipsis");
+    const start = Math.max(2, currentPage - 1);
+    const end = Math.min(totalPages - 1, currentPage + 1);
+    for (let i = start; i <= end; i++) pages.push(i);
+    if (currentPage < totalPages - 2) pages.push("ellipsis");
+    pages.push(totalPages);
+    return pages;
+  }, [currentPage, totalPages]);
 
   const countByStatus = React.useCallback(
     (status: string) => allOrders.filter((o) => o.orderStatus === status).length,
@@ -157,8 +203,8 @@ export default function AdminOrdersPage() {
   }
 
   const allVisibleSelected =
-    filteredOrders.length > 0 &&
-    filteredOrders.every((o) => selectedIds.includes(o.id));
+    paginatedOrders.length > 0 &&
+    paginatedOrders.every((o) => selectedIds.includes(o.id));
 
   return (
     <div className="space-y-5 pb-20">
@@ -173,13 +219,6 @@ export default function AdminOrdersPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => setDrawerReceipt(SAMPLE_ORDER_RECEIPT_DATA)}
-          >
-            <Sparkles className="size-3.5" /> Preview Sample Receipt
-          </Button>
           <Select
             className="w-36"
             value={courierProvider}
@@ -190,6 +229,9 @@ export default function AdminOrdersPage() {
             <option value="redx">RedX</option>
             <option value="mock">Mock Courier</option>
           </Select>
+          <Button size="sm" onClick={() => setCreateOpen(true)}>
+            <Plus className="size-3.5" /> Create Order
+          </Button>
         </div>
       </div>
 
@@ -266,13 +308,14 @@ export default function AdminOrdersPage() {
                   <input
                     type="checkbox"
                     checked={allVisibleSelected}
-                    onChange={(e) =>
-                      setSelectedIds(
+                    onChange={(e) => {
+                      const pageIds = paginatedOrders.map((o) => o.id);
+                      setSelectedIds((prev) =>
                         e.target.checked
-                          ? filteredOrders.map((o) => o.id)
-                          : []
-                      )
-                    }
+                          ? Array.from(new Set([...prev, ...pageIds]))
+                          : prev.filter((id) => !pageIds.includes(id))
+                      );
+                    }}
                   />
                 </th>
                 <th className="px-4 py-3">Order #</th>
@@ -305,7 +348,7 @@ export default function AdminOrdersPage() {
                   </td>
                 </tr>
               ) : (
-                filteredOrders.map((o) => {
+                paginatedOrders.map((o) => {
                   const checked = selectedIds.includes(o.id);
                   const latestShipment = o.shipments[0];
                   return (
@@ -429,6 +472,72 @@ export default function AdminOrdersPage() {
             </tbody>
           </table>
         </div>
+
+        {/* Pagination Footer (20 items per page) */}
+        {filteredOrders.length > 0 ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-secondary/25 px-4 py-3 text-xs">
+            <p className="tabular-nums text-muted-foreground">
+              Showing{" "}
+              <span className="font-medium text-foreground">
+                {(currentPage - 1) * PAGE_SIZE + 1}–
+                {Math.min(currentPage * PAGE_SIZE, filteredOrders.length)}
+              </span>{" "}
+              of{" "}
+              <span className="font-medium text-foreground">
+                {filteredOrders.length}
+              </span>{" "}
+              orders
+            </p>
+
+            <div className="flex items-center gap-1">
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-7 px-2 text-xs"
+                disabled={currentPage <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+              >
+                <ChevronLeft className="size-3.5" />
+                <span className="hidden sm:inline">Prev</span>
+              </Button>
+
+              {pageNumbers.map((item, idx) =>
+                item === "ellipsis" ? (
+                  <span
+                    key={`ellipsis-${idx}`}
+                    className="px-1.5 text-muted-foreground"
+                  >
+                    …
+                  </span>
+                ) : (
+                  <button
+                    key={item}
+                    type="button"
+                    onClick={() => setPage(item)}
+                    className={`h-7 min-w-7 cursor-pointer rounded-lg px-2 font-mono text-xs tabular-nums transition-colors ${
+                      item === currentPage
+                        ? "bg-primary font-semibold text-primary-foreground"
+                        : "border border-border bg-card text-muted-foreground hover:bg-secondary hover:text-foreground"
+                    }`}
+                  >
+                    {item}
+                  </button>
+                )
+              )}
+
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-7 px-2 text-xs"
+                disabled={currentPage >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              >
+                <span className="hidden sm:inline">Next</span>
+                <ChevronRight className="size-3.5" />
+              </Button>
+            </div>
+          </div>
+        ) : null}
       </div>
 
       {/* Floating Glass Bulk Action Dock */}
@@ -444,6 +553,19 @@ export default function AdminOrdersPage() {
           <Truck className="size-3.5" /> Book Courier ({selectedIds.length})
         </Button>
       </FloatingBulkDock>
+
+      {/* Create Manual Order Slide-Over Drawer */}
+      <CreateOrderDrawer
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        onCreated={(created: CreatedManualOrder) => {
+          setNotice(
+            `Created order ${created.orderNumber} (৳${created.totalAmount}).`
+          );
+          setPage(1);
+          void load();
+        }}
+      />
 
       {/* Slide-Over Inspection Drawer preserving OrderStatusReceipt (receipt-04) */}
       <SlideOverDrawer

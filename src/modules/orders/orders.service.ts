@@ -1,4 +1,6 @@
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import crypto from "crypto";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { z } from "zod";
 import { db, withTransaction } from "@/db";
 import {
   courierShipments,
@@ -14,11 +16,17 @@ import {
 import { AppError } from "@/lib/api-response";
 import { writeAuditLog } from "@/lib/audit";
 import { normalizePhone } from "@/lib/phone";
+import { toNumericString } from "@/lib/utils";
+import {
+  calculateShippingFee,
+  listActiveShippingZonesWithRates,
+} from "@/modules/checkout/shipping.service";
 import { getStoreSettings } from "@/modules/cms/cms.service";
 import {
   ensureInventoryLevel,
   getDefaultWarehouse,
 } from "@/modules/inventory/inventory.service";
+import { mutateWalletInTx } from "@/modules/wallet/wallet.service";
 import {
   mapOrderToReceiptData,
   type EnrichedOrderForReceipt,
@@ -333,5 +341,347 @@ export async function confirmRtoRestockInspection(
     });
 
     return { order: updatedOrder!, restockedSummary };
+  });
+}
+
+export const adminCreateOrderSchema = z.object({
+  customerName: z.string().min(1, "Customer name is required").max(150),
+  customerPhone: z.string().min(8, "Valid phone number is required").max(32),
+  shippingAddressLine: z.string().min(3, "Shipping address is required").max(500),
+  city: z.string().max(100).optional(),
+  area: z.string().max(100).optional(),
+  notes: z.string().max(500).optional(),
+  shippingZoneId: z.string().uuid().optional().nullable(),
+  shippingFeeOverride: z.number().min(0).optional().nullable(),
+  discountAmount: z.number().min(0).default(0),
+  walletCreditToUse: z.number().min(0).default(0),
+  coinsToRedeem: z.number().int().min(0).default(0),
+  paymentMethod: z.enum(["cod", "online", "hybrid"]).default("cod"),
+  paymentStatus: z
+    .enum(["unpaid", "paid", "pending_delivery_fee"])
+    .default("unpaid"),
+  orderStatus: z
+    .enum(["confirmed", "pending", "packed", "delivered"])
+    .default("confirmed"),
+  items: z
+    .array(
+      z.object({
+        variantId: z.string().uuid(),
+        quantity: z.number().int().min(1),
+      })
+    )
+    .min(1, "Add at least one item"),
+});
+
+export async function getAdminOrderFormOptions() {
+  const [defaultWh, settings, zones] = await Promise.all([
+    getDefaultWarehouse(db),
+    getStoreSettings(),
+    listActiveShippingZonesWithRates(),
+  ]);
+
+  const rows = await db
+    .select({
+      variantId: productVariants.id,
+      productId: products.id,
+      productTitle: products.title,
+      sku: productVariants.sku,
+      optionValuesJson: productVariants.optionValuesJson,
+      price: productVariants.price,
+      weightGrams: productVariants.weightGrams,
+      variantPreorder: productVariants.isPreorder,
+      productPreorder: products.isPreorder,
+      availableQty: inventoryLevels.availableQty,
+    })
+    .from(productVariants)
+    .innerJoin(products, eq(productVariants.productId, products.id))
+    .leftJoin(
+      inventoryLevels,
+      and(
+        eq(inventoryLevels.variantId, productVariants.id),
+        eq(inventoryLevels.warehouseId, defaultWh.id)
+      )
+    )
+    .where(and(eq(productVariants.isActive, true), eq(products.isActive, true)))
+    .orderBy(asc(products.title), asc(productVariants.sku));
+
+  const variants = rows.map((r) => {
+    const opts = Object.values(r.optionValuesJson ?? {});
+    const variantLabel = opts.length > 0 ? opts.join(" / ") : "Standard";
+    const effectivePrice = Number.parseFloat(r.price);
+    return {
+      variantId: r.variantId,
+      productId: r.productId,
+      productTitle: r.productTitle,
+      variantLabel,
+      sku: r.sku,
+      unitPrice: Number.isFinite(effectivePrice) ? effectivePrice : 0,
+      weightGrams: r.weightGrams ?? 0,
+      availableQty: r.availableQty ?? 0,
+      isPreorder: Boolean(r.variantPreorder || r.productPreorder),
+    };
+  });
+
+  return {
+    currencySymbol: settings.currencySymbol,
+    coinRedemptionValue: Number.parseFloat(settings.coinRedemptionValue),
+    variants,
+    shippingZones: zones.map((z) => ({
+      id: z.id,
+      name: z.name,
+      baseFee: z.rates[0] ? Number.parseFloat(z.rates[0].baseFee) : 0,
+      freeAboveAmount: z.rates[0]?.freeAboveAmount
+        ? Number.parseFloat(z.rates[0].freeAboveAmount)
+        : null,
+    })),
+  };
+}
+
+export async function createAdminManualOrder(
+  input: z.infer<typeof adminCreateOrderSchema>,
+  ctx: { staffUserId: string; ipAddress?: string }
+) {
+  const normalizedPhone = normalizePhone(input.customerPhone);
+  const settings = await getStoreSettings();
+
+  // Combine duplicate variantIds if submitted twice
+  const mergedMap = new Map<string, number>();
+  for (const item of input.items) {
+    mergedMap.set(
+      item.variantId,
+      (mergedMap.get(item.variantId) ?? 0) + item.quantity
+    );
+  }
+  const mergedItems = Array.from(mergedMap.entries())
+    .map(([variantId, quantity]) => ({ variantId, quantity }))
+    .sort((a, b) => a.variantId.localeCompare(b.variantId));
+
+  return withTransaction(async (tx) => {
+    const defaultWh = await getDefaultWarehouse(tx);
+
+    // Link existing customer if registered with this phone
+    const [existingCustomer] = await tx
+      .select({ id: customers.id })
+      .from(customers)
+      .where(eq(customers.phone, normalizedPhone))
+      .limit(1);
+
+    let subtotal = 0;
+    let totalWeightGrams = 0;
+
+    const preparedItems: Array<{
+      variantId: string;
+      productTitleSnapshot: string;
+      variantLabelSnapshot: string;
+      skuSnapshot: string;
+      quantity: number;
+      unitPrice: string;
+      costPriceSnapshot: string;
+      lineTotal: string;
+    }> = [];
+
+    for (const item of mergedItems) {
+      const [row] = await tx
+        .select({
+          variant: productVariants,
+          product: products,
+        })
+        .from(productVariants)
+        .innerJoin(products, eq(productVariants.productId, products.id))
+        .where(eq(productVariants.id, item.variantId))
+        .limit(1);
+
+      if (!row || !row.variant.isActive || !row.product.isActive) {
+        throw new AppError(
+          `Selected product variant is unavailable`,
+          400,
+          "VARIANT_UNAVAILABLE"
+        );
+      }
+
+      await ensureInventoryLevel(tx, defaultWh.id, item.variantId, 0);
+
+      const locked = await tx.execute(
+        sql`SELECT id, available_qty
+            FROM inventory_levels
+            WHERE warehouse_id = ${defaultWh.id} AND variant_id = ${item.variantId}
+            FOR UPDATE`
+      );
+      const inv = locked.rows[0] as
+        | { id: string; available_qty: number }
+        | undefined;
+
+      if (!inv) {
+        throw new AppError("Inventory row missing", 500, "INVENTORY_MISSING");
+      }
+
+      const available = Number(inv.available_qty);
+      const isPreorder = row.variant.isPreorder || row.product.isPreorder;
+      if (!isPreorder && available < item.quantity) {
+        throw new AppError(
+          `Insufficient stock for ${row.variant.sku} (requested ${item.quantity}, available ${available})`,
+          409,
+          "INSUFFICIENT_STOCK"
+        );
+      }
+
+      await tx
+        .update(inventoryLevels)
+        .set({
+          availableQty: Math.max(0, available - item.quantity),
+          updatedAt: new Date(),
+        })
+        .where(eq(inventoryLevels.id, inv.id));
+
+      const unitPriceNum = Number.parseFloat(row.variant.price);
+      const lineTotalNum = Math.round(unitPriceNum * item.quantity * 100) / 100;
+      subtotal += lineTotalNum;
+      totalWeightGrams += (row.variant.weightGrams ?? 0) * item.quantity;
+
+      const optValues = Object.values(row.variant.optionValuesJson ?? {});
+      preparedItems.push({
+        variantId: item.variantId,
+        productTitleSnapshot: row.product.title,
+        variantLabelSnapshot:
+          optValues.length > 0 ? optValues.join(" / ") : "Standard",
+        skuSnapshot: row.variant.sku,
+        quantity: item.quantity,
+        unitPrice: toNumericString(unitPriceNum),
+        costPriceSnapshot: row.variant.costPrice ?? "0.00",
+        lineTotal: toNumericString(lineTotalNum),
+      });
+    }
+
+    subtotal = Math.round(subtotal * 100) / 100;
+
+    let shippingFeeNum = 0;
+    if (
+      typeof input.shippingFeeOverride === "number" &&
+      Number.isFinite(input.shippingFeeOverride)
+    ) {
+      shippingFeeNum = Math.round(input.shippingFeeOverride * 100) / 100;
+    } else if (input.shippingZoneId) {
+      const calc = await calculateShippingFee({
+        zoneId: input.shippingZoneId,
+        subtotalAmount: subtotal,
+        totalWeightGrams,
+      });
+      shippingFeeNum = Number.parseFloat(calc.shippingFee);
+    }
+
+    const discountNum = Math.round(input.discountAmount * 100) / 100;
+    const coinValue = Number.parseFloat(settings.coinRedemptionValue);
+    const coinDiscountNum =
+      Math.round(input.coinsToRedeem * coinValue * 100) / 100;
+    const creditUsedNum = Math.round(input.walletCreditToUse * 100) / 100;
+
+    const grossTotal = subtotal + shippingFeeNum;
+    const totalDeductions = discountNum + coinDiscountNum + creditUsedNum;
+    if (totalDeductions > grossTotal) {
+      throw new AppError(
+        "Discounts, store credit, and coins cannot exceed order total",
+        400,
+        "EXCESSIVE_DISCOUNT"
+      );
+    }
+
+    const finalTotal = Math.max(
+      0,
+      Math.round((grossTotal - totalDeductions) * 100) / 100
+    );
+
+    const effectivePaymentStatus =
+      finalTotal === 0 ? "paid" : input.paymentStatus;
+
+    const datePart = new Date().toISOString().slice(2, 10).replace(/-/g, "");
+    const rand = crypto.randomBytes(3).toString("hex").toUpperCase();
+    const orderNumber = `ORD-${datePart}-${rand}`;
+
+    const [createdOrder] = await tx
+      .insert(orders)
+      .values({
+        orderNumber,
+        customerId: existingCustomer?.id ?? null,
+        customerPhone: normalizedPhone,
+        customerName: input.customerName.trim(),
+        shippingAddressJson: {
+          recipientName: input.customerName.trim(),
+          phone: normalizedPhone,
+          addressLine: input.shippingAddressLine.trim(),
+          city: input.city?.trim() || undefined,
+          area: input.area?.trim() || undefined,
+          notes: input.notes?.trim() || undefined,
+        },
+        shippingZoneId: input.shippingZoneId ?? null,
+        subtotalAmount: toNumericString(subtotal),
+        discountAmount: toNumericString(discountNum),
+        shippingFee: toNumericString(shippingFeeNum),
+        walletCreditUsed: toNumericString(creditUsedNum),
+        coinsRedeemed: input.coinsToRedeem,
+        coinDiscountAmount: toNumericString(coinDiscountNum),
+        totalAmount: toNumericString(finalTotal),
+        paymentMethod: input.paymentMethod,
+        paymentStatus: effectivePaymentStatus,
+        orderStatus: input.orderStatus,
+        deliveredAt: input.orderStatus === "delivered" ? new Date() : null,
+      })
+      .returning();
+
+    await tx.insert(orderItems).values(
+      preparedItems.map((pi) => ({
+        orderId: createdOrder!.id,
+        ...pi,
+      }))
+    );
+
+    if (creditUsedNum > 0) {
+      await mutateWalletInTx(tx, {
+        phone: normalizedPhone,
+        customerId: existingCustomer?.id ?? null,
+        currencyType: "credit",
+        deltaAmount: -creditUsedNum,
+        reasonType: "order_payment",
+        referenceId: createdOrder!.id,
+        note: `Manual order ${orderNumber} store credit applied by staff`,
+        actorType: "staff",
+        actorId: ctx.staffUserId,
+        ipAddress: ctx.ipAddress,
+      });
+    }
+
+    if (input.coinsToRedeem > 0) {
+      await mutateWalletInTx(tx, {
+        phone: normalizedPhone,
+        customerId: existingCustomer?.id ?? null,
+        currencyType: "coin",
+        deltaAmount: -input.coinsToRedeem,
+        reasonType: "coin_redemption",
+        referenceId: createdOrder!.id,
+        note: `Manual order ${orderNumber} coins redeemed by staff`,
+        actorType: "staff",
+        actorId: ctx.staffUserId,
+        ipAddress: ctx.ipAddress,
+      });
+    }
+
+    await writeAuditLog(tx, {
+      actorType: "staff",
+      actorId: ctx.staffUserId,
+      action: "ADMIN_ORDER_CREATED",
+      entityType: "order",
+      entityId: createdOrder!.id,
+      afterJson: {
+        orderNumber,
+        customerPhone: normalizedPhone,
+        itemCount: preparedItems.length,
+        totalAmount: toNumericString(finalTotal),
+        paymentMethod: input.paymentMethod,
+        paymentStatus: effectivePaymentStatus,
+        orderStatus: input.orderStatus,
+      },
+      ipAddress: ctx.ipAddress ?? null,
+    });
+
+    return createdOrder!;
   });
 }
