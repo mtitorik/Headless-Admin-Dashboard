@@ -14,7 +14,7 @@ import {
   uuid,
   varchar,
 } from "drizzle-orm/pg-core";
-import { productVariants } from "./catalog";
+import { categories, collections, productVariants } from "./catalog";
 import { customers } from "./customers";
 import {
   orderStatusEnum,
@@ -102,6 +102,9 @@ export const orders = pgTable(
     utmSource: varchar("utm_source", { length: 120 }),
     utmMedium: varchar("utm_medium", { length: 120 }),
     utmCampaign: varchar("utm_campaign", { length: 180 }),
+    couponCode: varchar("coupon_code", { length: 60 }),
+    offerId: uuid("offer_id"),
+    internalNotes: text("internal_notes"),
     reservationExpiresAt: timestamp("reservation_expires_at", { withTimezone: true }),
     deliveredAt: timestamp("delivered_at", { withTimezone: true }),
     parentOrderId: uuid("parent_order_id").references((): AnyPgColumn => orders.id, {
@@ -236,4 +239,52 @@ export const returnProofs = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [index("return_proofs_request_idx").on(table.returnRequestId)]
+);
+
+export const offers = pgTable(
+  "offers",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    title: varchar("title", { length: 180 }).notNull(),
+    slug: varchar("slug", { length: 200 }).notNull().unique(),
+    offerType: varchar("offer_type", { length: 40 }).notNull().default("flash_sale"),
+    discountType: varchar("discount_type", { length: 20 }).notNull().default("percentage"),
+    discountValue: numeric("discount_value", { precision: 12, scale: 2 }).notNull(),
+    badgeText: varchar("badge_text", { length: 80 }),
+    targetCategoryId: uuid("target_category_id").references(() => categories.id, {
+      onDelete: "set null",
+    }),
+    targetCollectionId: uuid("target_collection_id").references(() => collections.id, {
+      onDelete: "set null",
+    }),
+    startsAt: timestamp("starts_at", { withTimezone: true }),
+    endsAt: timestamp("ends_at", { withTimezone: true }),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index("offers_active_idx").on(table.isActive)]
+);
+
+export const coupons = pgTable(
+  "coupons",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    code: varchar("code", { length: 60 }).notNull().unique(),
+    description: text("description"),
+    discountType: varchar("discount_type", { length: 20 }).notNull().default("percentage"),
+    discountValue: numeric("discount_value", { precision: 12, scale: 2 }).notNull(),
+    minOrderAmount: numeric("min_order_amount", { precision: 12, scale: 2 })
+      .notNull()
+      .default("0.00"),
+    maxDiscountAmount: numeric("max_discount_amount", { precision: 12, scale: 2 }),
+    usageLimit: integer("usage_limit"),
+    usedCount: integer("used_count").notNull().default(0),
+    startsAt: timestamp("starts_at", { withTimezone: true }),
+    endsAt: timestamp("ends_at", { withTimezone: true }),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index("coupons_active_idx").on(table.isActive)]
 );

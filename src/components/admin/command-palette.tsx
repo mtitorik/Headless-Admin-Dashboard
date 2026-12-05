@@ -38,23 +38,31 @@ interface SearchResultPayload {
 }
 
 const QUICK_LINKS = [
+  { label: "+ Create Manual Order", href: "/admin/orders?new=1" },
+  { label: "+ Add New Product", href: "/admin/catalog?tab=products&new=1" },
   { label: "Command Center Overview", href: "/admin" },
-  { label: "Orders & 1-Click Dispatch", href: "/admin/orders" },
-  { label: "Returns & Proof Review", href: "/admin/returns" },
-  { label: "Products & Variant Matrix", href: "/admin/catalog?tab=products" },
+  { label: "Orders & Dispatch", href: "/admin/orders" },
+  { label: "Returns & Exchanges", href: "/admin/returns" },
+  { label: "Products & Variants", href: "/admin/catalog?tab=products" },
+  { label: "Categories & Brands", href: "/admin/catalog?tab=categories" },
+  { label: "Collections & Badges", href: "/admin/collections" },
+  { label: "Offers & Campaigns", href: "/admin/offers" },
+  { label: "Coupons & Promo Codes", href: "/admin/coupons" },
   { label: "Phone-Linked Wallets", href: "/admin/wallets" },
-  { label: "Storefront Typed CMS", href: "/admin/cms" },
+  { label: "Storefront CMS", href: "/admin/cms" },
   { label: "Analytics & Net Profit", href: "/admin/analytics" },
   { label: "Store Settings & 2FA", href: "/admin/settings" },
-  { label: "Append-Only Audit Log", href: "/admin/audit-logs" },
+  { label: "Audit Log", href: "/admin/audit-logs" },
 ];
 
 export function CommandPalette({
   open,
   onClose,
+  onToggleTheme,
 }: {
   open: boolean;
   onClose: () => void;
+  onToggleTheme?: () => void;
 }) {
   const router = useRouter();
   const [query, setQuery] = React.useState("");
@@ -261,6 +269,19 @@ export function CommandPalette({
                       <ArrowRight className="size-3.5 text-muted-foreground" />
                     </button>
                   ))}
+                  {onToggleTheme ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onToggleTheme();
+                        onClose();
+                      }}
+                      className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-foreground hover:bg-secondary cursor-pointer"
+                    >
+                      <span>Toggle Light / Dark Theme</span>
+                      <ArrowRight className="size-3.5 text-muted-foreground" />
+                    </button>
+                  ) : null}
                 </div>
               )}
             </div>

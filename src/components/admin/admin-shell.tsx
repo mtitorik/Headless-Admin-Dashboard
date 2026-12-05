@@ -5,8 +5,10 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   BarChart3,
+  Bell,
   FileText,
   FolderTree,
+  Layers,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -14,6 +16,7 @@ import {
   Package,
   PanelLeftClose,
   PanelLeftOpen,
+  Percent,
   RotateCcw,
   Search,
   Settings,
@@ -21,12 +24,15 @@ import {
   ShoppingCart,
   Star,
   Sun,
+  Ticket,
   Wallet,
   X,
 } from "lucide-react";
 import { adminFetch } from "@/lib/admin-client";
 import { cn } from "@/lib/utils";
 import { CommandPalette } from "@/components/admin/command-palette";
+import { PageTransition } from "@/components/admin/page-transition";
+import { ToastProvider } from "@/components/admin/toast";
 
 interface NavItem {
   href: string;
@@ -86,6 +92,12 @@ const NAV_GROUPS: NavGroup[] = [
         icon: FolderTree,
       },
       {
+        href: "/admin/collections",
+        matchPath: "/admin/collections",
+        label: "Collections",
+        icon: Layers,
+      },
+      {
         href: "/admin/catalog?tab=reviews",
         matchPath: "/admin/catalog",
         matchTabs: ["reviews"],
@@ -98,6 +110,18 @@ const NAV_GROUPS: NavGroup[] = [
   {
     title: "Growth & Content",
     items: [
+      {
+        href: "/admin/offers",
+        matchPath: "/admin/offers",
+        label: "Offers",
+        icon: Percent,
+      },
+      {
+        href: "/admin/coupons",
+        matchPath: "/admin/coupons",
+        label: "Coupons",
+        icon: Ticket,
+      },
       {
         href: "/admin/wallets",
         matchPath: "/admin/wallets",
@@ -142,6 +166,9 @@ const PAGE_TITLES: Record<string, string> = {
   "/admin/orders": "Orders",
   "/admin/returns": "Returns",
   "/admin/catalog": "Catalog",
+  "/admin/collections": "Collections",
+  "/admin/offers": "Offers",
+  "/admin/coupons": "Coupons",
   "/admin/wallets": "Wallets",
   "/admin/cms": "CMS",
   "/admin/analytics": "Analytics",
@@ -156,6 +183,7 @@ export function AdminShell({
     unbookedOrders: 0,
     pendingReturns: 0,
     pendingReviews: 0,
+    lowStockVariants: 0,
     activeStockLocks: 0,
   },
   children,
@@ -166,6 +194,7 @@ export function AdminShell({
     unbookedOrders: number;
     pendingReturns: number;
     pendingReviews: number;
+    lowStockVariants?: number;
     activeStockLocks: number;
   };
   children: React.ReactNode;
@@ -179,7 +208,14 @@ export function AdminShell({
   const [mobileOpen, setMobileOpen] = React.useState(false);
   const [darkMode, setDarkMode] = React.useState(false);
   const [cmdOpen, setCmdOpen] = React.useState(false);
+  const [bellOpen, setBellOpen] = React.useState(false);
   const [loggingOut, setLoggingOut] = React.useState(false);
+
+  const totalAlerts =
+    liveCounts.unbookedOrders +
+    liveCounts.pendingReturns +
+    liveCounts.pendingReviews +
+    (liveCounts.lowStockVariants ?? 0);
 
   React.useEffect(() => {
     const saved = window.localStorage.getItem("admin_theme_mode");
@@ -404,12 +440,13 @@ export function AdminShell({
   }
 
   return (
-    <div
-      className={cn(
-        "admin-theme admin-canvas flex min-h-screen",
-        darkMode && "admin-dark"
-      )}
-    >
+    <ToastProvider>
+      <div
+        className={cn(
+          "admin-theme admin-canvas flex min-h-screen",
+          darkMode && "admin-dark"
+        )}
+      >
       {/* Desktop Sidebar */}
       <aside
         className={cn(
@@ -472,8 +509,8 @@ export function AdminShell({
             </kbd>
           </button>
 
-          {/* Right Quick Actions (Mobile Search) */}
-          <div className="flex items-center gap-2">
+          {/* Right Quick Actions (Mobile Search + Activity Bell) */}
+          <div className="relative flex items-center gap-2">
             <button
               type="button"
               onClick={() => setCmdOpen(true)}
@@ -482,13 +519,96 @@ export function AdminShell({
             >
               <Search className="size-4" />
             </button>
+
+            <button
+              type="button"
+              onClick={() => setBellOpen((prev) => !prev)}
+              aria-label="Activity & Alerts"
+              className="relative rounded-full border border-border bg-card p-2 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground cursor-pointer"
+            >
+              <Bell className="size-4" />
+              {totalAlerts > 0 ? (
+                <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 font-mono text-[10px] font-bold text-white tabular-nums">
+                  {totalAlerts > 99 ? "99+" : totalAlerts}
+                </span>
+              ) : null}
+            </button>
+
+            {bellOpen ? (
+              <>
+                <div
+                  className="fixed inset-0 z-40"
+                  onClick={() => setBellOpen(false)}
+                />
+                <div className="absolute top-11 right-0 z-50 w-72 overflow-hidden rounded-xl border border-border bg-card shadow-xl">
+                  <div className="flex items-center justify-between border-b border-border px-3.5 py-2.5">
+                    <span className="text-xs font-semibold text-foreground">
+                      Action Queue
+                    </span>
+                    <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                      {totalAlerts} pending
+                    </span>
+                  </div>
+                  <div className="divide-y divide-border/70 text-xs">
+                    {[
+                      {
+                        label: "Pending / Unbooked Orders",
+                        count: liveCounts.unbookedOrders,
+                        href: "/admin/orders?status=confirmed",
+                      },
+                      {
+                        label: "Pending Return Reviews",
+                        count: liveCounts.pendingReturns,
+                        href: "/admin/returns",
+                      },
+                      {
+                        label: "Pending Product Reviews",
+                        count: liveCounts.pendingReviews,
+                        href: "/admin/catalog?tab=reviews",
+                      },
+                      {
+                        label: "Low Stock Variants",
+                        count: liveCounts.lowStockVariants ?? 0,
+                        href: "/admin/catalog?tab=products&low_stock=1",
+                      },
+                    ].map((alert) => (
+                      <Link
+                        key={alert.label}
+                        href={alert.href}
+                        onClick={() => setBellOpen(false)}
+                        className="flex items-center justify-between px-3.5 py-2.5 transition-colors hover:bg-secondary/60"
+                      >
+                        <span className="text-foreground">{alert.label}</span>
+                        <span
+                          className={cn(
+                            "rounded-full px-2 py-0.5 font-mono text-[10.5px] font-semibold tabular-nums",
+                            alert.count > 0
+                              ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                              : "bg-secondary text-muted-foreground"
+                          )}
+                        >
+                          {alert.count}
+                        </span>
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+              </>
+            ) : null}
           </div>
         </header>
 
-        <main className="flex-1 p-5 lg:p-8">{children}</main>
+        <main className="flex-1 p-4 lg:p-6">
+          <PageTransition>{children}</PageTransition>
+        </main>
       </div>
 
-      <CommandPalette open={cmdOpen} onClose={() => setCmdOpen(false)} />
-    </div>
+      <CommandPalette
+        open={cmdOpen}
+        onClose={() => setCmdOpen(false)}
+        onToggleTheme={toggleDarkMode}
+      />
+      </div>
+    </ToastProvider>
   );
 }

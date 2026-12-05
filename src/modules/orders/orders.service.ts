@@ -3,6 +3,7 @@ import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, withTransaction } from "@/db";
 import {
+  coupons,
   courierShipments,
   customers,
   inventoryLevels,
@@ -56,11 +57,30 @@ export async function listAdminOrders(statusFilter?: string) {
       .where(inArray(courierShipments.orderId, orderIds)),
   ]);
 
-  return filtered.map((o) => ({
-    ...o,
-    items: items.filter((i) => i.orderId === o.id),
-    shipments: shipments.filter((s) => s.orderId === o.id),
-  }));
+  const phoneStats = new Map<string, { total: number; rto: number }>();
+  for (const o of allOrders) {
+    if (o.orderStatus === "cancelled") continue;
+    const prev = phoneStats.get(o.customerPhone) ?? { total: 0, rto: 0 };
+    prev.total += 1;
+    if (
+      o.orderStatus === "returned" ||
+      o.orderStatus === "pending_restock_inspection"
+    ) {
+      prev.rto += 1;
+    }
+    phoneStats.set(o.customerPhone, prev);
+  }
+
+  return filtered.map((o) => {
+    const stats = phoneStats.get(o.customerPhone) ?? { total: 1, rto: 0 };
+    return {
+      ...o,
+      customerOrderCount: stats.total,
+      customerRtoCount: stats.rto,
+      items: items.filter((i) => i.orderId === o.id),
+      shipments: shipments.filter((s) => s.orderId === o.id),
+    };
+  });
 }
 
 async function enrichOrderForReceipt(
@@ -354,6 +374,8 @@ export const adminCreateOrderSchema = z.object({
   shippingZoneId: z.string().uuid().optional().nullable(),
   shippingFeeOverride: z.number().min(0).optional().nullable(),
   discountAmount: z.number().min(0).default(0),
+  couponCode: z.string().max(60).optional().nullable(),
+  internalNotes: z.string().max(1000).optional().nullable(),
   walletCreditToUse: z.number().min(0).default(0),
   coinsToRedeem: z.number().int().min(0).default(0),
   paymentMethod: z.enum(["cod", "online", "hybrid"]).default("cod"),
@@ -623,9 +645,22 @@ export async function createAdminManualOrder(
         paymentMethod: input.paymentMethod,
         paymentStatus: effectivePaymentStatus,
         orderStatus: input.orderStatus,
+        couponCode: input.couponCode?.trim().toUpperCase() || null,
+        internalNotes: input.internalNotes?.trim() || null,
         deliveredAt: input.orderStatus === "delivered" ? new Date() : null,
       })
       .returning();
+
+    if (input.couponCode?.trim()) {
+      const normalizedCode = input.couponCode.trim().toUpperCase();
+      await tx
+        .update(coupons)
+        .set({
+          usedCount: sql`${coupons.usedCount} + 1`,
+          updatedAt: new Date(),
+        })
+        .where(eq(coupons.code, normalizedCode));
+    }
 
     await tx.insert(orderItems).values(
       preparedItems.map((pi) => ({

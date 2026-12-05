@@ -49,14 +49,23 @@ export interface CreatedManualOrder {
   totalAmount: string;
 }
 
+export interface DuplicateOrderPrefill {
+  customerName: string;
+  customerPhone: string;
+  shippingAddressLine?: string;
+  items: Array<{ variantId: string; quantity: number }>;
+}
+
 export function CreateOrderDrawer({
   open,
   onClose,
   onCreated,
+  prefill,
 }: {
   open: boolean;
   onClose: () => void;
   onCreated: (order: CreatedManualOrder) => void;
+  prefill?: DuplicateOrderPrefill | null;
 }) {
   const [options, setOptions] = React.useState<OrderFormOptions | null>(null);
   const [loadingOpts, setLoadingOpts] = React.useState(false);
@@ -79,6 +88,8 @@ export function CreateOrderDrawer({
 
   // Pricing & Status
   const [discountAmount, setDiscountAmount] = React.useState("0");
+  const [couponCode, setCouponCode] = React.useState("");
+  const [internalNotes, setInternalNotes] = React.useState("");
   const [walletCreditToUse, setWalletCreditToUse] = React.useState("0");
   const [coinsToRedeem, setCoinsToRedeem] = React.useState("0");
   const [paymentMethod, setPaymentMethod] = React.useState<
@@ -125,6 +136,22 @@ export function CreateOrderDrawer({
     };
   }, [open, shippingZoneId]);
 
+  // Apply prefill when duplicating an existing order
+  React.useEffect(() => {
+    if (!open || !prefill || !options) return;
+    setCustomerName(prefill.customerName);
+    setCustomerPhone(prefill.customerPhone);
+    if (prefill.shippingAddressLine) {
+      setShippingAddressLine(prefill.shippingAddressLine);
+    }
+    const matchedLines: CartLine[] = [];
+    for (const item of prefill.items) {
+      const found = options.variants.find((v) => v.variantId === item.variantId);
+      if (found) matchedLines.push({ variant: found, quantity: item.quantity });
+    }
+    if (matchedLines.length > 0) setLines(matchedLines);
+  }, [open, prefill, options]);
+
   // Debounced phone wallet lookup
   React.useEffect(() => {
     const trimmed = customerPhone.trim();
@@ -159,6 +186,8 @@ export function CreateOrderDrawer({
     setVariantQuery("");
     setLines([]);
     setDiscountAmount("0");
+    setCouponCode("");
+    setInternalNotes("");
     setWalletCreditToUse("0");
     setCoinsToRedeem("0");
     setPaymentMethod("cod");
@@ -283,6 +312,8 @@ export function CreateOrderDrawer({
               ? Number.parseFloat(customShippingFee)
               : null,
           discountAmount: discountNum,
+          couponCode: couponCode.trim() || null,
+          internalNotes: internalNotes.trim() || null,
           walletCreditToUse: creditNum,
           coinsToRedeem: coinsInt,
           paymentMethod,
@@ -580,6 +611,30 @@ export function CreateOrderDrawer({
           <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             3. Payment, Discounts &amp; Status
           </h3>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-foreground">
+                Promo / Coupon Code (Optional)
+              </label>
+              <Input
+                placeholder="e.g. WELCOME10"
+                className="font-mono uppercase"
+                value={couponCode}
+                onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-foreground">
+                Internal Staff Note (Hidden from customer)
+              </label>
+              <Input
+                placeholder="e.g. Confirmed via WhatsApp call"
+                value={internalNotes}
+                onChange={(e) => setInternalNotes(e.target.value)}
+              />
+            </div>
+          </div>
 
           <div className="grid gap-3 sm:grid-cols-3">
             <div>

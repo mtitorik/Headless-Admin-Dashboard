@@ -84,6 +84,7 @@ export const productCreateSchema = z.object({
   options: z.array(productOptionInputSchema).default([]),
   variants: z.array(productVariantInputSchema).default([]),
   specs: z.array(productSpecInputSchema).default([]),
+  collectionIds: z.array(z.string().uuid()).default([]),
 });
 
 export const productUpdateSchema = productCreateSchema.partial();

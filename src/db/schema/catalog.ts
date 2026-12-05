@@ -8,6 +8,7 @@ import {
   jsonb,
   numeric,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uuid,
@@ -154,5 +155,37 @@ export const productReviews = pgTable(
   (table) => [
     index("product_reviews_product_status_idx").on(table.productId, table.status),
     check("product_reviews_rating_range", sql`${table.rating} >= 1 AND ${table.rating} <= 5`),
+  ]
+);
+
+export const collections = pgTable(
+  "collections",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    name: varchar("name", { length: 120 }).notNull(),
+    slug: varchar("slug", { length: 160 }).notNull().unique(),
+    description: text("description"),
+    badgeColor: varchar("badge_color", { length: 32 }).notNull().default("zinc"),
+    sortOrder: integer("sort_order").notNull().default(0),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index("collections_active_sort_idx").on(table.isActive, table.sortOrder)]
+);
+
+export const productCollections = pgTable(
+  "product_collections",
+  {
+    productId: uuid("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "cascade" }),
+    collectionId: uuid("collection_id")
+      .notNull()
+      .references(() => collections.id, { onDelete: "cascade" }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.productId, table.collectionId] }),
+    index("product_collections_collection_idx").on(table.collectionId),
   ]
 );

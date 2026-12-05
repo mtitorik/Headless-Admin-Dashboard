@@ -4,6 +4,8 @@ import { db, withTransaction } from "@/db";
 import {
   adSpendLogs,
   analyticsEvents,
+  coupons,
+  offers,
   orderItems,
   orders,
   products,
@@ -239,6 +241,11 @@ export async function getAnalyticsOverview(
     periodAdSpend,
     dailyTrendResult,
     productCountRows,
+    topProductsResult,
+    topCategoriesResult,
+    couponStatsResult,
+    activeCouponsRows,
+    activeOffersRows,
   ] = await Promise.all([
     // 1. Funnel counts split by logged-in vs guest
     db.execute(sql`
@@ -363,6 +370,100 @@ export async function getAnalyticsOverview(
     `),
     // 6. Active product count
     db.select({ count: sql<number>`count(*)::int` }).from(products),
+    // 7. Top Products leaderboard (units sold, revenue, net profit, views)
+    db.execute(sql`
+      WITH sold AS (
+        SELECT
+          pv.product_id,
+          SUM(oi.quantity)::int AS units_sold,
+          COUNT(DISTINCT oi.order_id)::int AS order_count,
+          SUM(oi.line_total::numeric)::numeric(12,2) AS revenue,
+          SUM((oi.line_total::numeric) - (oi.cost_price_snapshot::numeric * oi.quantity))::numeric(12,2) AS gross_profit
+        FROM order_items oi
+        INNER JOIN orders o ON o.id = oi.order_id
+        INNER JOIN product_variants pv ON pv.id = oi.variant_id
+        WHERE o.created_at >= ${since} AND o.created_at <= ${until}
+          AND o.order_status NOT IN ('cancelled', 'returned', 'pending_restock_inspection')
+        GROUP BY pv.product_id
+      ),
+      viewed AS (
+        SELECT
+          product_id,
+          COUNT(*) FILTER (WHERE event_type = 'product_view')::int AS views
+        FROM analytics_events
+        WHERE created_at >= ${since} AND created_at <= ${until} AND product_id IS NOT NULL
+        GROUP BY product_id
+      )
+      SELECT
+        p.id AS product_id,
+        p.title AS product_title,
+        COALESCE(s.units_sold, 0)::int AS units_sold,
+        COALESCE(s.order_count, 0)::int AS order_count,
+        COALESCE(s.revenue, 0)::numeric(12,2) AS revenue,
+        COALESCE(s.gross_profit, 0)::numeric(12,2) AS profit,
+        COALESCE(v.views, 0)::int AS views
+      FROM products p
+      LEFT JOIN sold s ON s.product_id = p.id
+      LEFT JOIN viewed v ON v.product_id = p.id
+      WHERE COALESCE(s.units_sold, 0) > 0 OR COALESCE(v.views, 0) > 0
+      ORDER BY COALESCE(s.revenue, 0) DESC, COALESCE(v.views, 0) DESC
+      LIMIT 15
+    `),
+    // 8. Top Categories leaderboard (revenue, orders, units, views)
+    db.execute(sql`
+      WITH cat_sales AS (
+        SELECT
+          p.category_id,
+          COUNT(DISTINCT oi.order_id)::int AS order_count,
+          SUM(oi.quantity)::int AS units_sold,
+          SUM(oi.line_total::numeric)::numeric(12,2) AS revenue
+        FROM order_items oi
+        INNER JOIN orders o ON o.id = oi.order_id
+        INNER JOIN product_variants pv ON pv.id = oi.variant_id
+        INNER JOIN products p ON p.id = pv.product_id
+        WHERE o.created_at >= ${since} AND o.created_at <= ${until}
+          AND o.order_status NOT IN ('cancelled', 'returned', 'pending_restock_inspection')
+        GROUP BY p.category_id
+      ),
+      cat_views AS (
+        SELECT
+          p.category_id,
+          COUNT(*) FILTER (WHERE e.event_type = 'product_view')::int AS views
+        FROM analytics_events e
+        INNER JOIN products p ON p.id = e.product_id
+        WHERE e.created_at >= ${since} AND e.created_at <= ${until}
+        GROUP BY p.category_id
+      )
+      SELECT
+        c.id AS category_id,
+        c.name AS category_name,
+        COALESCE(s.order_count, 0)::int AS order_count,
+        COALESCE(s.units_sold, 0)::int AS units_sold,
+        COALESCE(s.revenue, 0)::numeric(12,2) AS revenue,
+        COALESCE(v.views, 0)::int AS views
+      FROM categories c
+      LEFT JOIN cat_sales s ON s.category_id = c.id
+      LEFT JOIN cat_views v ON v.category_id = c.id
+      WHERE COALESCE(s.order_count, 0) > 0 OR COALESCE(v.views, 0) > 0
+      ORDER BY COALESCE(s.revenue, 0) DESC, COALESCE(v.views, 0) DESC
+      LIMIT 12
+    `),
+    // 9. Coupon performance in period
+    db.execute(sql`
+      SELECT
+        coupon_code,
+        COUNT(*)::int AS orders_count,
+        SUM(subtotal_amount::numeric)::numeric(12,2) AS gross_revenue,
+        SUM(discount_amount::numeric)::numeric(12,2) AS discount_given
+      FROM orders
+      WHERE created_at >= ${since} AND created_at <= ${until}
+        AND coupon_code IS NOT NULL
+        AND order_status != 'cancelled'
+      GROUP BY coupon_code
+      ORDER BY gross_revenue DESC
+    `),
+    db.select().from(coupons).orderBy(desc(coupons.usedCount)).limit(20),
+    db.select().from(offers).orderBy(desc(offers.createdAt)).limit(20),
   ]);
 
   const funnelMap = new Map<
@@ -607,6 +708,94 @@ export async function getAnalyticsOverview(
     guestEvents: Number(r.guest_events),
   }));
 
+  const topProducts = (
+    topProductsResult.rows as Array<{
+      product_id: string;
+      product_title: string;
+      units_sold: number;
+      order_count: number;
+      revenue: string;
+      profit: string;
+      views: number;
+    }>
+  ).map((r) => ({
+    productId: r.product_id,
+    productTitle: r.product_title,
+    unitsSold: Number(r.units_sold),
+    orderCount: Number(r.order_count),
+    revenue: Number(r.revenue),
+    profit: Number(r.profit),
+    views: Number(r.views),
+  }));
+
+  const topCategories = (
+    topCategoriesResult.rows as Array<{
+      category_id: string;
+      category_name: string;
+      order_count: number;
+      units_sold: number;
+      revenue: string;
+      views: number;
+    }>
+  ).map((r) => ({
+    categoryId: r.category_id,
+    categoryName: r.category_name,
+    orderCount: Number(r.order_count),
+    unitsSold: Number(r.units_sold),
+    revenue: Number(r.revenue),
+    views: Number(r.views),
+  }));
+
+  const couponPeriodMap = new Map(
+    (
+      couponStatsResult.rows as Array<{
+        coupon_code: string;
+        orders_count: number;
+        gross_revenue: string;
+        discount_given: string;
+      }>
+    ).map((r) => [
+      r.coupon_code,
+      {
+        orders: Number(r.orders_count),
+        revenue: Number(r.gross_revenue),
+        discountGiven: Number(r.discount_given),
+      },
+    ])
+  );
+
+  const couponPerformance = activeCouponsRows.map((c) => {
+    const period = couponPeriodMap.get(c.code) ?? {
+      orders: 0,
+      revenue: 0,
+      discountGiven: 0,
+    };
+    return {
+      code: c.code,
+      discountLabel:
+        c.discountType === "percentage"
+          ? `${c.discountValue}%`
+          : `৳${c.discountValue}`,
+      isActive: c.isActive,
+      lifetimeUsed: c.usedCount,
+      usageLimit: c.usageLimit,
+      periodOrders: period.orders,
+      periodRevenue: period.revenue,
+      periodDiscount: period.discountGiven,
+    };
+  });
+
+  const offerSummary = activeOffersRows.map((o) => ({
+    id: o.id,
+    title: o.title,
+    offerType: o.offerType,
+    discountLabel:
+      o.discountType === "percentage"
+        ? `${o.discountValue}% OFF`
+        : `৳${o.discountValue} OFF`,
+    isActive: o.isActive,
+  }));
+
   return {
     periodDays: safeDays,
     profitability: {
@@ -628,6 +817,10 @@ export async function getAnalyticsOverview(
     attributedWindows,
     dailyTrend,
     productFunnel,
+    topProducts,
+    topCategories,
+    couponPerformance,
+    offerSummary,
     channelAttribution,
     totalProducts: productCountRows[0]?.count ?? 0,
   };

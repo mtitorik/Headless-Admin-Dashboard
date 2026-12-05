@@ -4,8 +4,10 @@ import { db, withTransaction } from "@/db";
 import {
   brands,
   categories,
+  collections,
   inventoryLevels,
   orderItems,
+  productCollections,
   productOptions,
   productReviews,
   products,
@@ -285,7 +287,7 @@ export async function deleteBrand(id: string, ctx: CatalogAuditContext) {
 export async function listAdminProducts() {
   const defaultWarehouse = await getDefaultWarehouse(db);
 
-  const [allProducts, allVariants, allLevels, allCats, allBrands] =
+  const [allProducts, allVariants, allLevels, allCats, allBrands, allProdCols, allCols] =
     await Promise.all([
       db.select().from(products).orderBy(desc(products.createdAt)),
       db.select().from(productVariants).orderBy(asc(productVariants.createdAt)),
@@ -295,11 +297,14 @@ export async function listAdminProducts() {
         .where(eq(inventoryLevels.warehouseId, defaultWarehouse.id)),
       db.select().from(categories),
       db.select().from(brands),
+      db.select().from(productCollections),
+      db.select().from(collections),
     ]);
 
   const levelMap = new Map(allLevels.map((l) => [l.variantId, l]));
   const catMap = new Map(allCats.map((c) => [c.id, c]));
   const brandMap = new Map(allBrands.map((b) => [b.id, b]));
+  const colMap = new Map(allCols.map((c) => [c.id, c]));
 
   return allProducts.map((p) => {
     const variants = allVariants
@@ -314,10 +319,21 @@ export async function listAdminProducts() {
         };
       });
 
+    const assignedCols = allProdCols
+      .filter((pc) => pc.productId === p.id)
+      .map((pc) => colMap.get(pc.collectionId))
+      .filter((c): c is typeof collections.$inferSelect => Boolean(c));
+
     return {
       ...p,
       categoryName: catMap.get(p.categoryId)?.name ?? "Uncategorized",
       brandName: p.brandId ? (brandMap.get(p.brandId)?.name ?? null) : null,
+      collectionIds: assignedCols.map((c) => c.id),
+      collections: assignedCols.map((c) => ({
+        id: c.id,
+        name: c.name,
+        badgeColor: c.badgeColor,
+      })),
       variants,
       totalAvailableStock: variants.reduce((sum, v) => sum + v.availableQty, 0),
     };
@@ -423,6 +439,14 @@ export async function createProduct(
           sortOrder: spec.sortOrder ?? idx,
         }))
       );
+    }
+
+    if (input.collectionIds && input.collectionIds.length > 0) {
+      const uniqueCols = Array.from(new Set(input.collectionIds));
+      await tx
+        .insert(productCollections)
+        .values(uniqueCols.map((collectionId) => ({ productId, collectionId })))
+        .onConflictDoNothing();
     }
 
     // Ensure every product has at least one sellable variant
@@ -623,6 +647,19 @@ export async function updateProduct(
             v.lowStockThreshold ?? 5
           );
         }
+      }
+    }
+
+    if (input.collectionIds !== undefined) {
+      await tx
+        .delete(productCollections)
+        .where(eq(productCollections.productId, id));
+      const uniqueCols = Array.from(new Set(input.collectionIds));
+      if (uniqueCols.length > 0) {
+        await tx
+          .insert(productCollections)
+          .values(uniqueCols.map((collectionId) => ({ productId: id, collectionId })))
+          .onConflictDoNothing();
       }
     }
 

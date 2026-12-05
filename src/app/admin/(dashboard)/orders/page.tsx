@@ -4,14 +4,19 @@ import * as React from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Copy,
+  CopyPlus,
+  Download,
   FileText,
+  Package,
   Plus,
   Printer,
   RotateCcw,
   Search,
-  Sparkles,
+  StickyNote,
   Truck,
 } from "lucide-react";
 import { adminFetch } from "@/lib/admin-client";
@@ -21,18 +26,18 @@ import { FloatingBulkDock } from "@/components/admin/floating-bulk-dock";
 import {
   CreateOrderDrawer,
   type CreatedManualOrder,
+  type DuplicateOrderPrefill,
 } from "@/components/admin/create-order-drawer";
 import { SegmentedTabs } from "@/components/admin/segmented-tabs";
 import { SlideOverDrawer } from "@/components/admin/slide-over-drawer";
 import { StatusBadge } from "@/components/admin/status-badge";
-import {
-  OrderStatusReceipt,
-  SAMPLE_ORDER_RECEIPT_DATA,
-} from "@/components/orders/OrderStatusReceipt";
+import { useToast } from "@/components/admin/toast";
+import { OrderStatusReceipt } from "@/components/orders/OrderStatusReceipt";
 import type { OrderStatusReceiptData } from "@/modules/orders/receipt-mapper";
 
 interface OrderItem {
   id: string;
+  variantId: string;
   productTitleSnapshot: string;
   variantLabelSnapshot: string;
   skuSnapshot: string;
@@ -53,10 +58,15 @@ interface AdminOrder {
   customerId: string | null;
   customerName: string;
   customerPhone: string;
+  shippingAddressJson?: { addressLine?: string };
   totalAmount: string;
   paymentMethod: string;
   paymentStatus: string;
   orderStatus: string;
+  couponCode?: string | null;
+  internalNotes?: string | null;
+  customerOrderCount?: number;
+  customerRtoCount?: number;
   createdAt: string;
   items: OrderItem[];
   shipments: Shipment[];
@@ -83,69 +93,131 @@ const VALID_ORDER_TABS: OrderTab[] = [
   "cancelled",
 ];
 
+function formatRelativeTime(iso: string): string {
+  const diffMs = Date.now() - new Date(iso).getTime();
+  if (Number.isNaN(diffMs) || diffMs < 0) return "just now";
+  const mins = Math.floor(diffMs / 60_000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  const days = Math.floor(hrs / 24);
+  if (days < 7) return `${days}d ago`;
+  return new Date(iso).toLocaleDateString("en-GB", {
+    day: "2-digit",
+    month: "short",
+  });
+}
+
 export default function AdminOrdersPage() {
   const searchParams = useSearchParams();
+  const toast = useToast();
   const urlQ = searchParams.get("q") ?? "";
   const urlStatus = searchParams.get("status");
+  const urlNew = searchParams.get("new") === "1";
 
   const [allOrders, setAllOrders] = React.useState<AdminOrder[]>([]);
+  const [loading, setLoading] = React.useState(true);
   const [statusTab, setStatusTab] = React.useState<OrderTab>(
     urlStatus && VALID_ORDER_TABS.includes(urlStatus as OrderTab)
       ? (urlStatus as OrderTab)
       : "all"
   );
   const [search, setSearch] = React.useState(urlQ);
-
-  React.useEffect(() => {
-    if (urlQ) setSearch(urlQ);
-  }, [urlQ]);
-
-  React.useEffect(() => {
-    if (urlStatus && VALID_ORDER_TABS.includes(urlStatus as OrderTab)) {
-      setStatusTab(urlStatus as OrderTab);
-    }
-  }, [urlStatus]);
+  const [paymentFilter, setPaymentFilter] = React.useState("all");
+  const [courierFilter, setCourierFilter] = React.useState("all");
   const [page, setPage] = React.useState(1);
   const [selectedIds, setSelectedIds] = React.useState<string[]>([]);
   const [courierProvider, setCourierProvider] = React.useState("steadfast");
-  const [notice, setNotice] = React.useState<string | null>(null);
-  const [error, setError] = React.useState<string | null>(null);
-  const [createOpen, setCreateOpen] = React.useState(false);
+  const [createOpen, setCreateOpen] = React.useState(urlNew);
+  const [duplicatePrefill, setDuplicatePrefill] =
+    React.useState<DuplicateOrderPrefill | null>(null);
+
+  // Compact row print popover & internal note editor
+  const [printMenuOrderId, setPrintMenuOrderId] = React.useState<string | null>(
+    null
+  );
+  const [noteOrder, setNoteOrder] = React.useState<AdminOrder | null>(null);
+  const [noteText, setNoteText] = React.useState("");
 
   // Slide-over Order Status Receipt drawer (preserves receipt-04 UI!)
   const [drawerReceipt, setDrawerReceipt] =
     React.useState<OrderStatusReceiptData | null>(null);
   const [drawerLoading, setDrawerLoading] = React.useState(false);
 
+  React.useEffect(() => {
+    if (urlQ) setSearch(urlQ);
+  }, [urlQ]);
+  React.useEffect(() => {
+    if (urlStatus && VALID_ORDER_TABS.includes(urlStatus as OrderTab)) {
+      setStatusTab(urlStatus as OrderTab);
+    }
+  }, [urlStatus]);
+  React.useEffect(() => {
+    if (urlNew) setCreateOpen(true);
+  }, [urlNew]);
+
   const load = React.useCallback(async () => {
-    setError(null);
     try {
       setAllOrders(await adminFetch<AdminOrder[]>("/api/admin/orders"));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load orders");
+      toast.error(err instanceof Error ? err.message : "Failed to load orders");
+    } finally {
+      setLoading(false);
     }
-  }, []);
+  }, [toast]);
 
   React.useEffect(() => {
     void load();
   }, [load]);
 
+  const dispatchSummary = React.useMemo(() => {
+    let toDispatch = 0;
+    let inTransit = 0;
+    let codToCollect = 0;
+    for (const o of allOrders) {
+      if (["pending", "confirmed", "packed"].includes(o.orderStatus)) {
+        toDispatch++;
+      }
+      if (o.orderStatus === "shipped") {
+        inTransit++;
+      }
+      if (
+        o.paymentMethod !== "online" &&
+        o.paymentStatus !== "paid" &&
+        !["cancelled", "returned", "pending_restock_inspection"].includes(
+          o.orderStatus
+        )
+      ) {
+        codToCollect += Number.parseFloat(o.totalAmount) || 0;
+      }
+    }
+    return { toDispatch, inTransit, codToCollect };
+  }, [allOrders]);
+
   const filteredOrders = React.useMemo(() => {
     const q = search.trim().toLowerCase();
     return allOrders.filter((o) => {
       if (statusTab !== "all" && o.orderStatus !== statusTab) return false;
+      if (paymentFilter !== "all" && o.paymentStatus !== paymentFilter)
+        return false;
+      if (courierFilter !== "all") {
+        const prov = o.shipments[0]?.courierProvider ?? "none";
+        if (prov !== courierFilter) return false;
+      }
       if (!q) return true;
       return (
         o.orderNumber.toLowerCase().includes(q) ||
         o.customerName.toLowerCase().includes(q) ||
-        o.customerPhone.toLowerCase().includes(q)
+        o.customerPhone.toLowerCase().includes(q) ||
+        (o.shipments[0]?.trackingCode ?? "").toLowerCase().includes(q)
       );
     });
-  }, [allOrders, statusTab, search]);
+  }, [allOrders, statusTab, search, paymentFilter, courierFilter]);
 
   React.useEffect(() => {
     setPage(1);
-  }, [statusTab, search]);
+  }, [statusTab, search, paymentFilter, courierFilter]);
 
   const totalPages = Math.max(1, Math.ceil(filteredOrders.length / PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
@@ -176,24 +248,100 @@ export default function AdminOrdersPage() {
     [allOrders]
   );
 
+  function copyText(text: string, label: string) {
+    void navigator.clipboard?.writeText(text);
+    toast.info(`Copied ${label}: ${text}`);
+  }
+
+  function exportFilteredCsv() {
+    const headers = [
+      "Order #",
+      "Date",
+      "Customer",
+      "Phone",
+      "Payment Method",
+      "Payment Status",
+      "Order Status",
+      "Total",
+      "Courier",
+      "Tracking",
+      "Internal Note",
+    ];
+    const csvRows = [
+      headers.join(","),
+      ...filteredOrders.map((o) =>
+        [
+          o.orderNumber,
+          new Date(o.createdAt).toISOString().slice(0, 10),
+          `"${o.customerName.replace(/"/g, '""')}"`,
+          o.customerPhone,
+          o.paymentMethod,
+          o.paymentStatus,
+          o.orderStatus,
+          o.totalAmount,
+          o.shipments[0]?.courierProvider ?? "",
+          o.shipments[0]?.trackingCode ?? "",
+          `"${(o.internalNotes ?? "").replace(/"/g, '""')}"`,
+        ].join(",")
+      ),
+    ];
+    const blob = new Blob([csvRows.join("\n")], {
+      type: "text/csv;charset=utf-8;",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `orders-${statusTab}-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast.success(`Exported ${filteredOrders.length} orders to CSV.`);
+  }
+
   async function openReceiptDrawer(orderId: string) {
     setDrawerLoading(true);
-    setError(null);
     try {
       const receipt = await adminFetch<OrderStatusReceiptData>(
         `/api/admin/orders/${orderId}/receipt`
       );
       setDrawerReceipt(receipt);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load receipt");
+      toast.error(err instanceof Error ? err.message : "Failed to load receipt");
     } finally {
       setDrawerLoading(false);
     }
   }
 
+  async function updateOrderStatus(orderId: string, nextStatus: string) {
+    try {
+      await adminFetch(`/api/admin/orders/${orderId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ orderStatus: nextStatus }),
+      });
+      toast.success(`Order marked ${nextStatus}.`);
+      await load();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Status update failed");
+    }
+  }
+
+  async function saveInternalNote(e: React.FormEvent) {
+    e.preventDefault();
+    if (!noteOrder) return;
+    try {
+      await adminFetch(`/api/admin/orders/${noteOrder.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ internalNotes: noteText }),
+      });
+      toast.success(`Saved staff note for ${noteOrder.orderNumber}.`);
+      setNoteOrder(null);
+      setNoteText("");
+      await load();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to save note");
+    }
+  }
+
   async function bookCourier(orderIds: string[]) {
-    setError(null);
-    setNotice(null);
     try {
       const res = await adminFetch<{ bookedCount: number }>(
         "/api/admin/orders/book-courier",
@@ -203,16 +351,14 @@ export default function AdminOrdersPage() {
         }
       );
       setSelectedIds([]);
-      setNotice(`Booked ${res.bookedCount} order(s) to ${courierProvider}.`);
+      toast.success(`Booked ${res.bookedCount} order(s) to ${courierProvider}.`);
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Courier booking failed");
+      toast.error(err instanceof Error ? err.message : "Courier booking failed");
     }
   }
 
   async function confirmFullRtoRestock(order: AdminOrder) {
-    setError(null);
-    setNotice(null);
     try {
       await adminFetch(`/api/admin/orders/${order.id}/restock`, {
         method: "POST",
@@ -224,10 +370,10 @@ export default function AdminOrdersPage() {
           note: "Inspected and confirmed restock via admin board",
         }),
       });
-      setNotice(`Confirmed RTO inspection & restocked ${order.orderNumber}.`);
+      toast.success(`Confirmed RTO inspection & restocked ${order.orderNumber}.`);
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Restock failed");
+      toast.error(err instanceof Error ? err.message : "Restock failed");
     }
   }
 
@@ -236,7 +382,54 @@ export default function AdminOrdersPage() {
     paginatedOrders.every((o) => selectedIds.includes(o.id));
 
   return (
-    <div className="space-y-5 pb-20">
+    <div className="space-y-4 pb-20">
+      {/* Compact Daily Dispatch Summary Strip */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="flex items-center justify-between rounded-xl border border-border bg-card px-4 py-3">
+          <div>
+            <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+              To Dispatch
+            </p>
+            <p className="mt-0.5 font-mono text-lg font-semibold tabular-nums text-foreground">
+              {loading ? "—" : dispatchSummary.toDispatch}
+            </p>
+          </div>
+          <span className="rounded-lg bg-secondary p-2 text-muted-foreground">
+            <Package className="size-4" />
+          </span>
+        </div>
+        <div className="flex items-center justify-between rounded-xl border border-border bg-card px-4 py-3">
+          <div>
+            <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+              In Transit
+            </p>
+            <p className="mt-0.5 font-mono text-lg font-semibold tabular-nums text-foreground">
+              {loading ? "—" : dispatchSummary.inTransit}
+            </p>
+          </div>
+          <span className="rounded-lg bg-secondary p-2 text-muted-foreground">
+            <Truck className="size-4" />
+          </span>
+        </div>
+        <div className="flex items-center justify-between rounded-xl border border-border bg-card px-4 py-3">
+          <div>
+            <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+              COD To Collect
+            </p>
+            <p className="mt-0.5 font-mono text-lg font-semibold tabular-nums text-foreground">
+              {loading
+                ? "—"
+                : `৳${dispatchSummary.codToCollect.toLocaleString("en-US", {
+                    maximumFractionDigits: 0,
+                  })}`}
+            </p>
+          </div>
+          <span className="rounded-lg bg-emerald-500/10 px-2 py-1 font-mono text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+            Active COD
+          </span>
+        </div>
+      </div>
+
       {/* Top Filter & Actions Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <SegmentedTabs
@@ -267,7 +460,7 @@ export default function AdminOrdersPage() {
             },
             {
               value: "pending_restock_inspection",
-              label: "RTO Inspection",
+              label: "RTO",
               count: countByStatus("pending_restock_inspection"),
             },
             {
@@ -279,47 +472,76 @@ export default function AdminOrdersPage() {
         />
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative w-full sm:w-56">
-            <Search className="pointer-events-none absolute top-2.5 left-3 size-4 text-muted-foreground" />
-            <Input
-              className="pl-9"
-              placeholder="Filter order #, phone, name..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={exportFilteredCsv}
+            disabled={filteredOrders.length === 0}
+          >
+            <Download className="size-3.5" /> Export CSV
+          </Button>
           <Select
             className="w-32"
             value={courierProvider}
             onChange={(e) => setCourierProvider(e.target.value)}
+            title="Default courier for 1-click booking"
           >
             <option value="steadfast">Steadfast</option>
             <option value="pathao">Pathao</option>
             <option value="redx">RedX</option>
             <option value="mock">Mock Courier</option>
           </Select>
-          <Button size="sm" onClick={() => setCreateOpen(true)}>
+          <Button
+            size="sm"
+            onClick={() => {
+              setDuplicatePrefill(null);
+              setCreateOpen(true);
+            }}
+          >
             <Plus className="size-3.5" /> Create Order
           </Button>
         </div>
       </div>
 
-      {notice ? (
-        <div className="rounded-2xl border border-emerald-500/25 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
-          {notice}
+      {/* Secondary Search + Payment & Courier Filters */}
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative min-w-[220px] flex-1">
+          <Search className="pointer-events-none absolute top-2.5 left-3 size-4 text-muted-foreground" />
+          <Input
+            className="pl-9"
+            placeholder="Filter by order #, phone, customer name, or tracking code..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
         </div>
-      ) : null}
-      {error ? (
-        <div className="rounded-2xl border border-rose-500/25 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-700 dark:bg-rose-500/15 dark:text-rose-300">
-          {error}
-        </div>
-      ) : null}
+        <Select
+          className="w-36"
+          value={paymentFilter}
+          onChange={(e) => setPaymentFilter(e.target.value)}
+        >
+          <option value="all">All Payments</option>
+          <option value="unpaid">Unpaid</option>
+          <option value="paid">Paid</option>
+          <option value="pending_delivery_fee">Pending Fee</option>
+        </Select>
+        <Select
+          className="w-36"
+          value={courierFilter}
+          onChange={(e) => setCourierFilter(e.target.value)}
+        >
+          <option value="all">All Couriers</option>
+          <option value="steadfast">Steadfast</option>
+          <option value="pathao">Pathao</option>
+          <option value="redx">RedX</option>
+          <option value="none">Unbooked</option>
+        </Select>
+      </div>
 
       {/* Crisp Interactive Data Table */}
-      <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-2xs dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04),0_1px_2px_rgba(0,0,0,0.35)]">
+      <div className="overflow-hidden rounded-xl border border-border bg-card shadow-2xs dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04),0_1px_2px_rgba(0,0,0,0.35)]">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-[13px]">
-            <thead className="border-b border-border bg-secondary/60 text-[11.5px] font-medium uppercase tracking-wider text-muted-foreground">
+            <thead className="border-b border-border bg-secondary/60 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
               <tr>
                 <th className="w-10 px-4 py-3">
                   <input
@@ -345,33 +567,36 @@ export default function AdminOrdersPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-border/70">
-              {filteredOrders.length === 0 ? (
+              {loading ? (
+                [1, 2, 3, 4, 5].map((n) => (
+                  <tr key={n}>
+                    <td colSpan={8} className="px-4 py-3">
+                      <div className="h-8 animate-pulse rounded-lg bg-secondary/50" />
+                    </td>
+                  </tr>
+                ))
+              ) : filteredOrders.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="px-4 py-12 text-center">
                     <p className="text-sm font-medium text-foreground">
                       No orders match this view
                     </p>
                     <p className="mt-1 text-xs text-muted-foreground">
-                      Orders submitted via /api/v1/checkout/submit appear here instantly.
+                      Try clearing filters or click Create Order to add a manual order.
                     </p>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="mt-4"
-                      onClick={() => setDrawerReceipt(SAMPLE_ORDER_RECEIPT_DATA)}
-                    >
-                      <Sparkles className="size-3.5" /> Open Sample Order Status Receipt
-                    </Button>
                   </td>
                 </tr>
               ) : (
                 paginatedOrders.map((o) => {
                   const checked = selectedIds.includes(o.id);
                   const latestShipment = o.shipments[0];
+                  const isRepeat = (o.customerOrderCount ?? 1) > 1;
+                  const hasRtoRisk = (o.customerRtoCount ?? 0) > 0;
+
                   return (
                     <tr
                       key={o.id}
-                      className="h-[54px] transition-colors hover:bg-secondary/40"
+                      className="h-[56px] transition-colors hover:bg-secondary/40"
                     >
                       <td className="px-4 py-2.5">
                         <input
@@ -387,30 +612,61 @@ export default function AdminOrdersPage() {
                         />
                       </td>
                       <td className="px-4 py-2.5">
-                        <button
-                          type="button"
-                          onClick={() => void openReceiptDrawer(o.id)}
-                          className="font-mono font-semibold text-foreground hover:underline cursor-pointer"
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => void openReceiptDrawer(o.id)}
+                            className="cursor-pointer font-mono font-semibold text-foreground hover:underline"
+                          >
+                            {o.orderNumber}
+                          </button>
+                          <button
+                            type="button"
+                            title="Copy order number"
+                            onClick={() => copyText(o.orderNumber, "Order #")}
+                            className="cursor-pointer text-muted-foreground hover:text-foreground"
+                          >
+                            <Copy className="size-3" />
+                          </button>
+                        </div>
+                        <p
+                          title={new Date(o.createdAt).toLocaleString()}
+                          className="text-[11px] tabular-nums text-muted-foreground"
                         >
-                          {o.orderNumber}
-                        </button>
-                        <p className="text-[11px] tabular-nums text-muted-foreground">
-                          {new Date(o.createdAt).toLocaleDateString()} ·{" "}
-                          {o.items.length} item(s)
+                          {formatRelativeTime(o.createdAt)} · {o.items.length}{" "}
+                          item(s)
+                          {o.couponCode ? ` · ${o.couponCode}` : ""}
                         </p>
                       </td>
                       <td className="px-4 py-2.5">
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <span className="font-medium text-foreground">
                             {o.customerName}
                           </span>
-                          <span className="rounded-full bg-secondary px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                            {o.customerId ? "Member" : "Guest"}
-                          </span>
+                          {isRepeat ? (
+                            <span className="rounded-full bg-emerald-500/12 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300">
+                              Repeat ({o.customerOrderCount})
+                            </span>
+                          ) : null}
+                          {hasRtoRisk ? (
+                            <span className="rounded-full bg-rose-500/12 px-1.5 py-0.5 text-[10px] font-medium text-rose-700 dark:text-rose-300">
+                              RTO Risk
+                            </span>
+                          ) : null}
                         </div>
-                        <p className="font-mono text-[11px] text-muted-foreground">
+                        <button
+                          type="button"
+                          title="Click to copy phone"
+                          onClick={() => copyText(o.customerPhone, "Phone")}
+                          className="cursor-pointer font-mono text-[11px] text-muted-foreground hover:text-foreground"
+                        >
                           {o.customerPhone}
-                        </p>
+                        </button>
+                        {o.internalNotes ? (
+                          <p className="mt-0.5 max-w-[200px] truncate text-[10.5px] text-amber-700 dark:text-amber-300">
+                            Note: {o.internalNotes}
+                          </p>
+                        ) : null}
                       </td>
                       <td className="px-4 py-2.5">
                         <div className="flex flex-col gap-1">
@@ -426,9 +682,20 @@ export default function AdminOrdersPage() {
                       <td className="px-4 py-2.5">
                         {latestShipment ? (
                           <div className="space-y-0.5">
-                            <span className="font-mono text-xs font-medium text-foreground">
+                            <button
+                              type="button"
+                              title="Copy tracking code"
+                              onClick={() =>
+                                copyText(
+                                  latestShipment.trackingCode,
+                                  "Tracking Code"
+                                )
+                              }
+                              className="inline-flex cursor-pointer items-center gap-1 font-mono text-xs font-medium text-foreground hover:underline"
+                            >
                               {latestShipment.trackingCode}
-                            </span>
+                              <Copy className="size-2.5 text-muted-foreground" />
+                            </button>
                             <p className="text-[11px] uppercase text-muted-foreground">
                               {latestShipment.courierProvider}
                             </p>
@@ -447,10 +714,37 @@ export default function AdminOrdersPage() {
                         )}
                       </td>
                       <td className="px-4 py-2.5">
-                        <StatusBadge status={o.orderStatus} />
+                        <div className="flex items-center gap-1.5">
+                          <StatusBadge status={o.orderStatus} />
+                          {o.orderStatus === "pending" ? (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="h-6 px-1.5 text-[11px]"
+                              title="Confirm order"
+                              onClick={() =>
+                                void updateOrderStatus(o.id, "confirmed")
+                              }
+                            >
+                              <CheckCircle2 className="size-3" /> Confirm
+                            </Button>
+                          ) : o.orderStatus === "confirmed" ? (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="h-6 px-1.5 text-[11px]"
+                              title="Mark packed"
+                              onClick={() =>
+                                void updateOrderStatus(o.id, "packed")
+                              }
+                            >
+                              <Package className="size-3" /> Pack
+                            </Button>
+                          ) : null}
+                        </div>
                       </td>
                       <td className="px-4 py-2.5 text-right">
-                        <div className="inline-flex items-center gap-1">
+                        <div className="relative inline-flex items-center gap-1">
                           <Button
                             size="sm"
                             variant="outline"
@@ -472,14 +766,90 @@ export default function AdminOrdersPage() {
                             </Button>
                           ) : null}
 
-                          <Link
-                            href={`/admin/print/${o.id}/memo`}
-                            target="_blank"
-                            title="Print Cash Memo"
-                            className="inline-flex size-7 items-center justify-center rounded-lg border border-border text-muted-foreground hover:bg-secondary hover:text-foreground"
+                          <button
+                            type="button"
+                            title="Internal staff note"
+                            onClick={() => {
+                              setNoteOrder(o);
+                              setNoteText(o.internalNotes ?? "");
+                            }}
+                            className={`inline-flex size-7 cursor-pointer items-center justify-center rounded-lg border border-border transition-colors hover:bg-secondary ${
+                              o.internalNotes
+                                ? "text-amber-600 dark:text-amber-300"
+                                : "text-muted-foreground hover:text-foreground"
+                            }`}
+                          >
+                            <StickyNote className="size-3.5" />
+                          </button>
+
+                          <button
+                            type="button"
+                            title="Duplicate order"
+                            onClick={() => {
+                              setDuplicatePrefill({
+                                customerName: o.customerName,
+                                customerPhone: o.customerPhone,
+                                shippingAddressLine:
+                                  o.shippingAddressJson?.addressLine,
+                                items: o.items.map((i) => ({
+                                  variantId: i.variantId,
+                                  quantity: i.quantity,
+                                })),
+                              });
+                              setCreateOpen(true);
+                            }}
+                            className="inline-flex size-7 cursor-pointer items-center justify-center rounded-lg border border-border text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+                          >
+                            <CopyPlus className="size-3.5" />
+                          </button>
+
+                          <button
+                            type="button"
+                            title="Print documents"
+                            onClick={() =>
+                              setPrintMenuOrderId((prev) =>
+                                prev === o.id ? null : o.id
+                              )
+                            }
+                            className="inline-flex size-7 cursor-pointer items-center justify-center rounded-lg border border-border text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
                           >
                             <Printer className="size-3.5" />
-                          </Link>
+                          </button>
+
+                          {printMenuOrderId === o.id ? (
+                            <>
+                              <div
+                                className="fixed inset-0 z-30"
+                                onClick={() => setPrintMenuOrderId(null)}
+                              />
+                              <div className="absolute top-8 right-0 z-40 w-36 overflow-hidden rounded-xl border border-border bg-card py-1 text-left text-xs shadow-lg">
+                                <Link
+                                  href={`/admin/print/${o.id}/memo`}
+                                  target="_blank"
+                                  onClick={() => setPrintMenuOrderId(null)}
+                                  className="block px-3 py-1.5 text-foreground hover:bg-secondary"
+                                >
+                                  Cash Memo (A4/A5)
+                                </Link>
+                                <Link
+                                  href={`/admin/print/${o.id}/pos`}
+                                  target="_blank"
+                                  onClick={() => setPrintMenuOrderId(null)}
+                                  className="block px-3 py-1.5 text-foreground hover:bg-secondary"
+                                >
+                                  POS Thermal
+                                </Link>
+                                <Link
+                                  href={`/admin/print/${o.id}/packing-slip`}
+                                  target="_blank"
+                                  onClick={() => setPrintMenuOrderId(null)}
+                                  className="block px-3 py-1.5 text-foreground hover:bg-secondary"
+                                >
+                                  Packing Slip
+                                </Link>
+                              </div>
+                            </>
+                          ) : null}
                         </div>
                       </td>
                     </tr>
@@ -571,12 +941,48 @@ export default function AdminOrdersPage() {
         </Button>
       </FloatingBulkDock>
 
-      {/* Create Manual Order Slide-Over Drawer */}
+      {/* Internal Staff Note Slide-Over */}
+      <SlideOverDrawer
+        open={Boolean(noteOrder)}
+        onClose={() => setNoteOrder(null)}
+        size="md"
+        title={noteOrder ? `Staff Note · ${noteOrder.orderNumber}` : "Staff Note"}
+        subtitle="Internal only — never visible on customer receipts or memos"
+      >
+        <form onSubmit={(e) => void saveInternalNote(e)} className="space-y-4">
+          <textarea
+            rows={5}
+            placeholder="Record courier call outcome, delivery timing request, or verification details..."
+            value={noteText}
+            onChange={(e) => setNoteText(e.target.value)}
+            className="w-full rounded-xl border border-input bg-card p-3 text-sm text-foreground focus-visible:border-ring focus-visible:outline-none"
+          />
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setNoteOrder(null)}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" size="sm">
+              Save Note
+            </Button>
+          </div>
+        </form>
+      </SlideOverDrawer>
+
+      {/* Create / Duplicate Manual Order Slide-Over Drawer */}
       <CreateOrderDrawer
         open={createOpen}
-        onClose={() => setCreateOpen(false)}
+        onClose={() => {
+          setCreateOpen(false);
+          setDuplicatePrefill(null);
+        }}
+        prefill={duplicatePrefill}
         onCreated={(created: CreatedManualOrder) => {
-          setNotice(
+          toast.success(
             `Created order ${created.orderNumber} (৳${created.totalAmount}).`
           );
           setPage(1);
@@ -602,7 +1008,7 @@ export default function AdminOrdersPage() {
         }
       >
         {drawerReceipt ? (
-          <OrderStatusReceipt data={drawerReceipt} mode="admin" compact />
+          <OrderStatusReceipt data={drawerReceipt} mode="admin" />
         ) : null}
       </SlideOverDrawer>
     </div>

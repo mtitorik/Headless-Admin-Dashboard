@@ -1,28 +1,33 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   Check,
   ChevronUp,
+  ClipboardPaste,
   CornerDownRight,
   Download,
+  Eye,
+  Grid3x3,
+  ImagePlus,
   Minus,
   Pencil,
   Plus,
   Search,
-  Sparkles,
-  Trash2,
   Upload,
   X,
 } from "lucide-react";
 import { adminFetch } from "@/lib/admin-client";
 import { Button } from "@/components/ui/button";
 import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input, Select, Textarea } from "@/components/ui/input";
+import { FloatingInput, Input, Select, Textarea } from "@/components/ui/input";
+import { ConfirmDeleteButton } from "@/components/admin/confirm-delete-button";
 import { ImageUploader } from "@/components/admin/image-uploader";
 import { SegmentedTabs } from "@/components/admin/segmented-tabs";
 import { SlideOverDrawer } from "@/components/admin/slide-over-drawer";
+import { useToast } from "@/components/admin/toast";
 
 type Tab = "products" | "categories" | "brands" | "reviews" | "bulk";
 
@@ -31,7 +36,10 @@ interface Category {
   parentId: string | null;
   name: string;
   slug: string;
+  imageUrl?: string | null;
   seoTitle?: string | null;
+  seoDescription?: string | null;
+  sortOrder?: number;
   isActive: boolean;
 }
 
@@ -43,14 +51,25 @@ interface Brand {
   isActive: boolean;
 }
 
+interface CollectionOption {
+  id: string;
+  name: string;
+  slug: string;
+  badgeColor: string;
+  isActive: boolean;
+  productCount: number;
+}
+
 interface AdminVariant {
   id: string;
   sku: string;
   optionValuesJson: Record<string, string>;
   price: string;
   costPrice: string;
+  imageUrl?: string | null;
   availableQty: number;
   reservedQty: number;
+  lowStockThreshold?: number;
 }
 
 interface AdminProduct {
@@ -65,6 +84,8 @@ interface AdminProduct {
   ogImageUrl?: string | null;
   categoryName: string;
   brandName: string | null;
+  collectionIds?: string[];
+  collections?: Array<{ id: string; name: string; badgeColor: string }>;
   isActive: boolean;
   isPreorder: boolean;
   totalAvailableStock: number;
@@ -88,56 +109,110 @@ interface VariantDraft {
   costPrice: string;
   weightGrams: number;
   initialStock: number;
+  imageUrl: string | null;
+}
+
+const MAX_MATRIX_VARIANTS = 60;
+
+function sanitizePreviewHtml(raw: string): string {
+  return raw
+    .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, "")
+    .replace(/<iframe\b[^<]*(?:(?!<\/iframe>)<[^<]*)*<\/iframe>/gi, "")
+    .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+    .replace(/javascript:/gi, "");
+}
+
+function parseBulkSpecs(raw: string): Array<{ specKey: string; specValue: string }> {
+  const lines = raw
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const parsed: Array<{ specKey: string; specValue: string }> = [];
+  for (const line of lines) {
+    let key = "";
+    let val = "";
+    if (line.includes("\t")) {
+      const parts = line.split("\t");
+      key = parts[0]?.trim() ?? "";
+      val = parts.slice(1).join(" ").trim();
+    } else if (line.includes(":")) {
+      const idx = line.indexOf(":");
+      key = line.slice(0, idx).trim();
+      val = line.slice(idx + 1).trim();
+    } else if (line.includes(" - ")) {
+      const idx = line.indexOf(" - ");
+      key = line.slice(0, idx).trim();
+      val = line.slice(idx + 3).trim();
+    }
+    if (key && val) {
+      parsed.push({ specKey: key.replace(/^[-•*]\s*/, ""), specValue: val });
+    }
+  }
+  return parsed;
 }
 
 function buildMatrix(
   options: Array<{ name: string; rawValues: string }>,
   skuPrefix: string,
-  basePrice: string,
-  costPrice: string
-): VariantDraft[] {
+  sellingPrice: string,
+  buyingPrice: string
+): { drafts: VariantDraft[]; truncated: boolean } {
   const valid = options
     .map((o) => ({
       name: o.name.trim(),
-      values: o.rawValues
-        .split(",")
-        .map((v) => v.trim())
-        .filter(Boolean),
+      values: Array.from(
+        new Set(
+          o.rawValues
+            .split(",")
+            .map((v) => v.trim())
+            .filter(Boolean)
+        )
+      ),
     }))
     .filter((o) => o.name && o.values.length > 0);
 
-  if (valid.length === 0) return [];
+  if (valid.length === 0) return { drafts: [], truncated: false };
 
   let combos: Array<Record<string, string>> = [{}];
+  let truncated = false;
   for (const opt of valid) {
     const next: Array<Record<string, string>> = [];
     for (const combo of combos) {
       for (const val of opt.values) {
+        if (next.length >= MAX_MATRIX_VARIANTS) {
+          truncated = true;
+          break;
+        }
         next.push({ ...combo, [opt.name]: val });
       }
+      if (next.length >= MAX_MATRIX_VARIANTS) break;
     }
     combos = next;
   }
 
-  const prefix = (skuPrefix || "SKU")
-    .toUpperCase()
-    .replace(/[^A-Z0-9]+/g, "-")
-    .replace(/^-|-$/g, "")
-    .slice(0, 16) || "SKU";
+  const prefix =
+    (skuPrefix || "SKU")
+      .toUpperCase()
+      .replace(/[^A-Z0-9]+/g, "-")
+      .replace(/^-|-$/g, "")
+      .slice(0, 14) || "SKU";
 
-  return combos.map((optionValues) => {
+  const drafts = combos.map((optionValues) => {
     const suffix = Object.values(optionValues)
       .map((v) => v.toUpperCase().replace(/[^A-Z0-9]+/g, "").slice(0, 6))
       .join("-");
     return {
       sku: `${prefix}-${suffix}`,
       optionValues,
-      price: basePrice || "0.00",
-      costPrice: costPrice || "0.00",
+      price: sellingPrice || "0.00",
+      costPrice: buyingPrice || "0.00",
       weightGrams: 0,
       initialStock: 10,
+      imageUrl: null,
     };
   });
+
+  return { drafts, truncated };
 }
 
 function isValidTab(val: string | null): val is Tab {
@@ -153,32 +228,41 @@ function isValidTab(val: string | null): val is Tab {
 export default function AdminCatalogPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const toast = useToast();
+
   const urlTab = searchParams.get("tab");
   const urlQuery = searchParams.get("q") ?? "";
+  const urlLowStock = searchParams.get("low_stock") === "1";
+  const urlNew = searchParams.get("new") === "1";
 
   const [tab, setTab] = React.useState<Tab>(isValidTab(urlTab) ? urlTab : "products");
 
-  // Sync tab & search query whenever sidebar or Command Palette updates URL params
   React.useEffect(() => {
-    if (isValidTab(urlTab)) {
-      setTab(urlTab);
-    }
+    if (isValidTab(urlTab)) setTab(urlTab);
   }, [urlTab]);
 
   const [productSearch, setProductSearch] = React.useState(urlQuery);
+  const [lowStockOnly, setLowStockOnly] = React.useState(urlLowStock);
+  const [showCreateProduct, setShowCreateProduct] = React.useState(urlNew);
+
   React.useEffect(() => {
     if (urlQuery) setProductSearch(urlQuery);
   }, [urlQuery]);
+  React.useEffect(() => {
+    if (urlLowStock) setLowStockOnly(true);
+  }, [urlLowStock]);
+  React.useEffect(() => {
+    if (urlNew) setShowCreateProduct(true);
+  }, [urlNew]);
 
   const [categoryFilter, setCategoryFilter] = React.useState("");
   const [brandFilter, setBrandFilter] = React.useState("");
-  const [showCreateProduct, setShowCreateProduct] = React.useState(false);
-
-  const [error, setError] = React.useState<string | null>(null);
-  const [notice, setNotice] = React.useState<string | null>(null);
+  const [brandSearch, setBrandSearch] = React.useState("");
+  const [loading, setLoading] = React.useState(true);
 
   const [categories, setCategories] = React.useState<Category[]>([]);
   const [brands, setBrands] = React.useState<Brand[]>([]);
+  const [collections, setCollections] = React.useState<CollectionOption[]>([]);
   const [products, setProducts] = React.useState<AdminProduct[]>([]);
   const [reviews, setReviews] = React.useState<AdminReview[]>([]);
 
@@ -187,7 +271,10 @@ export default function AdminCatalogPage() {
   const [catForm, setCatForm] = React.useState({
     name: "",
     parentId: "",
+    imageUrl: "",
     seoTitle: "",
+    seoDescription: "",
+    sortOrder: "0",
     isActive: true,
   });
 
@@ -199,24 +286,34 @@ export default function AdminCatalogPage() {
     isActive: true,
   });
 
-  // Product create form
+  // Product create form (Selling Price & Buying Price start empty!)
   const [prodForm, setProdForm] = React.useState({
     title: "",
     categoryId: "",
     brandId: "",
-    basePrice: "990.00",
-    costPrice: "550.00",
+    sellingPrice: "",
+    buyingPrice: "",
     descriptionHtml: "",
     ogImageUrl: "",
     isPreorder: false,
+    collectionIds: [] as string[],
   });
+  const [descTab, setDescTab] = React.useState<"write" | "preview">("write");
   const [optionDrafts, setOptionDrafts] = React.useState<
     Array<{ name: string; rawValues: string }>
-  >([{ name: "Color", rawValues: "Black, Silver" }]);
+  >([
+    { name: "Color", rawValues: "" },
+    { name: "Size", rawValues: "" },
+  ]);
   const [variantDrafts, setVariantDrafts] = React.useState<VariantDraft[]>([]);
+  const [uploadingVariantIdx, setUploadingVariantIdx] = React.useState<number | null>(
+    null
+  );
   const [specDrafts, setSpecDrafts] = React.useState<
     Array<{ specKey: string; specValue: string }>
   >([]);
+  const [showBulkSpecPaste, setShowBulkSpecPaste] = React.useState(false);
+  const [bulkSpecText, setBulkSpecText] = React.useState("");
 
   // Product edit drawer
   const [editingProduct, setEditingProduct] = React.useState<AdminProduct | null>(null);
@@ -224,16 +321,24 @@ export default function AdminCatalogPage() {
     title: "",
     categoryId: "",
     brandId: "",
-    basePrice: "",
-    costPrice: "",
+    sellingPrice: "",
+    buyingPrice: "",
     descriptionHtml: "",
     ogImageUrl: "",
     isActive: true,
     isPreorder: false,
+    collectionIds: [] as string[],
   });
 
-  // Inline exact stock editor per variant
+  // Inline exact stock & price editors per variant
   const [stockDrafts, setStockDrafts] = React.useState<Record<string, string>>({});
+  const [editingPriceVariantId, setEditingPriceVariantId] = React.useState<string | null>(
+    null
+  );
+  const [inlinePriceDraft, setInlinePriceDraft] = React.useState({
+    price: "",
+    costPrice: "",
+  });
 
   // Bulk import state
   const [importResult, setImportResult] = React.useState<{
@@ -244,25 +349,30 @@ export default function AdminCatalogPage() {
   } | null>(null);
 
   const loadAll = React.useCallback(async () => {
-    setError(null);
     try {
-      const [c, b, p, r] = await Promise.all([
+      const [c, b, cols, p, r] = await Promise.all([
         adminFetch<Category[]>("/api/admin/catalog/categories"),
         adminFetch<Brand[]>("/api/admin/catalog/brands"),
+        adminFetch<CollectionOption[]>("/api/admin/catalog/collections"),
         adminFetch<AdminProduct[]>("/api/admin/catalog/products"),
         adminFetch<AdminReview[]>("/api/admin/catalog/reviews"),
       ]);
       setCategories(c);
       setBrands(b);
+      setCollections(cols);
       setProducts(p);
       setReviews(r);
       if (c[0]) {
-        setProdForm((prev) => (prev.categoryId ? prev : { ...prev, categoryId: c[0]!.id }));
+        setProdForm((prev) =>
+          prev.categoryId ? prev : { ...prev, categoryId: c[0]!.id }
+        );
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load catalog");
+      toast.error(err instanceof Error ? err.message : "Failed to load catalog");
+    } finally {
+      setLoading(false);
     }
-  }, []);
+  }, [toast]);
 
   React.useEffect(() => {
     void loadAll();
@@ -272,19 +382,42 @@ export default function AdminCatalogPage() {
     setTab(nextTab);
     const params = new URLSearchParams(searchParams.toString());
     params.set("tab", nextTab);
-    if (nextTab !== "products") params.delete("q");
+    if (nextTab !== "products") {
+      params.delete("q");
+      params.delete("low_stock");
+      params.delete("new");
+    }
     router.replace(`/admin/catalog?${params.toString()}`, { scroll: false });
   }
 
   async function runAction(fn: () => Promise<void>, successMessage?: string) {
-    setError(null);
-    setNotice(null);
     try {
       await fn();
-      if (successMessage) setNotice(successMessage);
+      if (successMessage) toast.success(successMessage);
       await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Operation failed");
+      toast.error(err instanceof Error ? err.message : "Operation failed");
+    }
+  }
+
+  async function uploadVariantImage(idx: number, file: File) {
+    setUploadingVariantIdx(idx);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("folder", "variants");
+      const res = await adminFetch<{ url: string }>("/api/admin/media/upload", {
+        method: "POST",
+        body: fd,
+      });
+      setVariantDrafts((prev) =>
+        prev.map((v, i) => (i === idx ? { ...v, imageUrl: res.url } : v))
+      );
+      toast.success("Variant image uploaded.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Image upload failed");
+    } finally {
+      setUploadingVariantIdx(null);
     }
   }
 
@@ -305,7 +438,7 @@ export default function AdminCatalogPage() {
     return map;
   }, [products]);
 
-  // Hierarchical category ordering (parents first, children indented underneath)
+  // Hierarchical category ordering
   const orderedCategories = React.useMemo(() => {
     const byId = new Map(categories.map((c) => [c.id, c]));
     const roots = categories.filter((c) => !c.parentId || !byId.has(c.parentId));
@@ -319,9 +452,7 @@ export default function AdminCatalogPage() {
       }
     }
 
-    for (const r of roots) {
-      visit(r, 0, null);
-    }
+    for (const r of roots) visit(r, 0, null);
     return result;
   }, [categories]);
 
@@ -331,6 +462,12 @@ export default function AdminCatalogPage() {
     return products.filter((p) => {
       if (categoryFilter && p.categoryId !== categoryFilter) return false;
       if (brandFilter && p.brandId !== brandFilter) return false;
+      if (
+        lowStockOnly &&
+        !p.variants.some((v) => v.availableQty <= (v.lowStockThreshold ?? 5))
+      ) {
+        return false;
+      }
       if (!q) return true;
       return (
         p.title.toLowerCase().includes(q) ||
@@ -338,7 +475,15 @@ export default function AdminCatalogPage() {
         p.variants.some((v) => v.sku.toLowerCase().includes(q))
       );
     });
-  }, [products, productSearch, categoryFilter, brandFilter]);
+  }, [products, productSearch, categoryFilter, brandFilter, lowStockOnly]);
+
+  const filteredBrands = React.useMemo(() => {
+    const q = brandSearch.trim().toLowerCase();
+    if (!q) return brands;
+    return brands.filter(
+      (b) => b.name.toLowerCase().includes(q) || b.slug.toLowerCase().includes(q)
+    );
+  }, [brands, brandSearch]);
 
   function openEditProduct(p: AdminProduct) {
     setEditingProduct(p);
@@ -346,12 +491,13 @@ export default function AdminCatalogPage() {
       title: p.title,
       categoryId: p.categoryId,
       brandId: p.brandId ?? "",
-      basePrice: p.basePrice,
-      costPrice: p.costPrice ?? "",
+      sellingPrice: p.basePrice,
+      buyingPrice: p.costPrice ?? "",
       descriptionHtml: p.descriptionHtml ?? "",
       ogImageUrl: p.ogImageUrl ?? "",
       isActive: p.isActive,
       isPreorder: p.isPreorder,
+      collectionIds: p.collectionIds ?? [],
     });
   }
 
@@ -360,14 +506,25 @@ export default function AdminCatalogPage() {
     setCatForm({
       name: c.name,
       parentId: c.parentId ?? "",
+      imageUrl: c.imageUrl ?? "",
       seoTitle: c.seoTitle ?? "",
+      seoDescription: c.seoDescription ?? "",
+      sortOrder: String(c.sortOrder ?? 0),
       isActive: c.isActive,
     });
   }
 
   function cancelEditCategory() {
     setEditingCatId(null);
-    setCatForm({ name: "", parentId: "", seoTitle: "", isActive: true });
+    setCatForm({
+      name: "",
+      parentId: "",
+      imageUrl: "",
+      seoTitle: "",
+      seoDescription: "",
+      sortOrder: "0",
+      isActive: true,
+    });
   }
 
   function startEditBrand(b: Brand) {
@@ -384,18 +541,45 @@ export default function AdminCatalogPage() {
     setBrandForm({ name: "", logoUrl: "", isActive: true });
   }
 
-  const autoPreviewCount = React.useMemo(() => {
-    if (variantDrafts.length > 0) return variantDrafts.length;
-    return buildMatrix(
+  function toggleCollectionId(
+    current: string[],
+    id: string,
+    setter: (next: string[]) => void
+  ) {
+    setter(
+      current.includes(id)
+        ? current.filter((x) => x !== id)
+        : [...current, id]
+    );
+  }
+
+  function jumpToProductsFiltered(opts: { categoryId?: string; brandId?: string }) {
+    setCategoryFilter(opts.categoryId ?? "");
+    setBrandFilter(opts.brandId ?? "");
+    handleTabChange("products");
+  }
+
+  const autoMatrixPreview = React.useMemo(() => {
+    if (variantDrafts.length > 0) {
+      return { count: variantDrafts.length, truncated: false };
+    }
+    const { drafts, truncated } = buildMatrix(
       optionDrafts,
       prodForm.title || "PROD",
-      prodForm.basePrice,
-      prodForm.costPrice
-    ).length;
-  }, [variantDrafts.length, optionDrafts, prodForm.title, prodForm.basePrice, prodForm.costPrice]);
+      prodForm.sellingPrice,
+      prodForm.buyingPrice
+    );
+    return { count: drafts.length, truncated };
+  }, [
+    variantDrafts.length,
+    optionDrafts,
+    prodForm.title,
+    prodForm.sellingPrice,
+    prodForm.buyingPrice,
+  ]);
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {tab !== "reviews" ? (
         <div className="flex flex-wrap items-center justify-between gap-3">
           {tab === "products" || tab === "bulk" ? (
@@ -443,24 +627,13 @@ export default function AdminCatalogPage() {
         </div>
       ) : null}
 
-      {notice ? (
-        <div className="rounded-2xl border border-emerald-500/25 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
-          {notice}
-        </div>
-      ) : null}
-      {error ? (
-        <div className="rounded-2xl border border-rose-500/25 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-700 dark:bg-rose-500/15 dark:text-rose-300">
-          {error}
-        </div>
-      ) : null}
-
       {/* ===================== PRODUCTS & VARIANTS TAB ===================== */}
       {tab === "products" ? (
-        <div className="space-y-5">
+        <div className="space-y-4">
           {showCreateProduct ? (
             <Card>
               <CardHeader className="flex flex-row items-center justify-between">
-                <CardTitle>Create Product &amp; Variant Matrix</CardTitle>
+                <CardTitle>New Product</CardTitle>
                 <Button
                   type="button"
                   size="icon"
@@ -472,22 +645,25 @@ export default function AdminCatalogPage() {
               </CardHeader>
               <CardContent>
                 <form
-                  className="space-y-4"
+                  className="space-y-5"
                   onSubmit={(e) => {
                     e.preventDefault();
                     void runAction(async () => {
                       const cleanOptions = optionDrafts
                         .map((o, idx) => ({
                           name: o.name.trim(),
-                          values: o.rawValues
-                            .split(",")
-                            .map((v) => v.trim())
-                            .filter(Boolean),
+                          values: Array.from(
+                            new Set(
+                              o.rawValues
+                                .split(",")
+                                .map((v) => v.trim())
+                                .filter(Boolean)
+                            )
+                          ),
                           sortOrder: idx,
                         }))
                         .filter((o) => o.name && o.values.length > 0);
 
-                      // Auto-generate variant matrix if user entered options without clicking Generate Matrix
                       const effectiveVariants =
                         variantDrafts.length > 0
                           ? variantDrafts
@@ -495,9 +671,9 @@ export default function AdminCatalogPage() {
                             ? buildMatrix(
                                 optionDrafts,
                                 prodForm.title || "PROD",
-                                prodForm.basePrice,
-                                prodForm.costPrice
-                              )
+                                prodForm.sellingPrice,
+                                prodForm.buyingPrice
+                              ).drafts
                             : [];
 
                       const cleanSpecs = specDrafts
@@ -514,33 +690,38 @@ export default function AdminCatalogPage() {
                           title: prodForm.title,
                           categoryId: prodForm.categoryId,
                           brandId: prodForm.brandId || null,
-                          basePrice: prodForm.basePrice,
-                          costPrice: prodForm.costPrice || null,
+                          basePrice: prodForm.sellingPrice,
+                          costPrice: prodForm.buyingPrice || null,
                           descriptionHtml: prodForm.descriptionHtml,
                           ogImageUrl: prodForm.ogImageUrl || null,
                           isPreorder: prodForm.isPreorder,
                           options: cleanOptions,
                           variants: effectiveVariants,
                           specs: cleanSpecs,
+                          collectionIds: prodForm.collectionIds,
                         }),
                       });
 
                       setProdForm((prev) => ({
                         ...prev,
                         title: "",
+                        sellingPrice: "",
+                        buyingPrice: "",
                         descriptionHtml: "",
                         ogImageUrl: "",
+                        collectionIds: [],
                       }));
                       setVariantDrafts([]);
                       setSpecDrafts([]);
                       setShowCreateProduct(false);
-                    }, "Product created and stock initialized in default warehouse.");
+                    }, "Product created and stock initialized.");
                   }}
                 >
+                  {/* Core Fields with Floating Labels */}
                   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                    <Input
+                    <FloatingInput
                       required
-                      placeholder="Product Title"
+                      label="Product Title *"
                       value={prodForm.title}
                       onChange={(e) =>
                         setProdForm({ ...prodForm, title: e.target.value })
@@ -548,19 +729,23 @@ export default function AdminCatalogPage() {
                     />
                     <Select
                       required
+                      className="h-10"
                       value={prodForm.categoryId}
                       onChange={(e) =>
                         setProdForm({ ...prodForm, categoryId: e.target.value })
                       }
                     >
-                      <option value="">Select Category...</option>
+                      <option value="">Select Category *</option>
                       {orderedCategories.map(({ cat, depth }) => (
                         <option key={cat.id} value={cat.id}>
-                          {depth > 0 ? `${"— ".repeat(depth)}${cat.name}` : cat.name}
+                          {depth > 0
+                            ? `${"— ".repeat(depth)}${cat.name}`
+                            : cat.name}
                         </option>
                       ))}
                     </Select>
                     <Select
+                      className="h-10"
                       value={prodForm.brandId}
                       onChange={(e) =>
                         setProdForm({ ...prodForm, brandId: e.target.value })
@@ -574,58 +759,194 @@ export default function AdminCatalogPage() {
                       ))}
                     </Select>
                     <div className="grid grid-cols-2 gap-2">
-                      <Input
+                      <FloatingInput
                         required
-                        placeholder="Base Price"
-                        value={prodForm.basePrice}
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        label="Selling Price *"
+                        value={prodForm.sellingPrice}
                         onChange={(e) =>
-                          setProdForm({ ...prodForm, basePrice: e.target.value })
+                          setProdForm({
+                            ...prodForm,
+                            sellingPrice: e.target.value,
+                          })
                         }
                       />
-                      <Input
-                        placeholder="Cost Price"
-                        value={prodForm.costPrice}
+                      <FloatingInput
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        label="Buying Price"
+                        value={prodForm.buyingPrice}
                         onChange={(e) =>
-                          setProdForm({ ...prodForm, costPrice: e.target.value })
+                          setProdForm({
+                            ...prodForm,
+                            buyingPrice: e.target.value,
+                          })
                         }
                       />
                     </div>
                   </div>
 
-                  <Textarea
-                    placeholder="Product Description (HTML or plain text)"
-                    value={prodForm.descriptionHtml}
-                    onChange={(e) =>
-                      setProdForm({ ...prodForm, descriptionHtml: e.target.value })
-                    }
-                  />
+                  {/* Dynamic Collections / Merchandising Badges */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold text-foreground">
+                        Collections &amp; Storefront Sections
+                      </span>
+                      <Link
+                        href="/admin/collections"
+                        className="text-[11px] font-medium text-muted-foreground hover:text-foreground hover:underline"
+                      >
+                        + Manage Collections
+                      </Link>
+                    </div>
+                    {collections.filter((c) => c.isActive).length === 0 ? (
+                      <p className="text-xs text-muted-foreground">
+                        No active collections yet. Create one in Collections to tag products (e.g. New Arrival, Featured).
+                      </p>
+                    ) : (
+                      <div className="flex flex-wrap gap-2">
+                        {collections
+                          .filter((c) => c.isActive)
+                          .map((col) => {
+                            const selected = prodForm.collectionIds.includes(col.id);
+                            return (
+                              <button
+                                key={col.id}
+                                type="button"
+                                onClick={() =>
+                                  toggleCollectionId(
+                                    prodForm.collectionIds,
+                                    col.id,
+                                    (next) =>
+                                      setProdForm({
+                                        ...prodForm,
+                                        collectionIds: next,
+                                      })
+                                  )
+                                }
+                                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
+                                  selected
+                                    ? "border-primary bg-primary text-primary-foreground"
+                                    : "border-border bg-secondary/40 text-muted-foreground hover:bg-secondary hover:text-foreground"
+                                }`}
+                              >
+                                {selected ? <Check className="size-3" /> : null}
+                                {col.name}
+                              </button>
+                            );
+                          })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* HTML Description with Live Preview Window */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold text-foreground">
+                        Product Description (HTML Supported)
+                      </span>
+                      <div className="inline-flex rounded-lg border border-border bg-secondary/60 p-0.5 text-[11px]">
+                        <button
+                          type="button"
+                          onClick={() => setDescTab("write")}
+                          className={`cursor-pointer rounded-md px-2.5 py-1 font-medium transition-colors ${
+                            descTab === "write"
+                              ? "bg-card text-foreground shadow-2xs"
+                              : "text-muted-foreground hover:text-foreground"
+                          }`}
+                        >
+                          Write HTML
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDescTab("preview")}
+                          className={`inline-flex cursor-pointer items-center gap-1 rounded-md px-2.5 py-1 font-medium transition-colors ${
+                            descTab === "preview"
+                              ? "bg-card text-foreground shadow-2xs"
+                              : "text-muted-foreground hover:text-foreground"
+                          }`}
+                        >
+                          <Eye className="size-3" /> Live Preview
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid gap-3 lg:grid-cols-2">
+                      <Textarea
+                        className={`min-h-[120px] font-mono text-xs ${
+                          descTab === "preview" ? "hidden lg:block" : ""
+                        }`}
+                        placeholder="Paste HTML or plain text (e.g. <h3>Highlights</h3><ul><li>100% Cotton</li></ul>)"
+                        value={prodForm.descriptionHtml}
+                        onChange={(e) =>
+                          setProdForm({
+                            ...prodForm,
+                            descriptionHtml: e.target.value,
+                          })
+                        }
+                      />
+                      <div
+                        className={`min-h-[120px] rounded-xl border border-border bg-secondary/25 p-3.5 text-sm text-foreground ${
+                          descTab === "write" ? "hidden lg:block" : ""
+                        }`}
+                      >
+                        <p className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                          Live Rendered Preview
+                        </p>
+                        {prodForm.descriptionHtml.trim() ? (
+                          <div
+                            className="prose prose-sm max-w-none dark:prose-invert [&_h3]:text-sm [&_h3]:font-semibold [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5"
+                            dangerouslySetInnerHTML={{
+                              __html: sanitizePreviewHtml(prodForm.descriptionHtml),
+                            }}
+                          />
+                        ) : (
+                          <p className="text-xs text-muted-foreground">
+                            Formatted description preview will appear here as you type or paste HTML.
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  </div>
 
                   <ImageUploader
                     folder="products"
                     value={prodForm.ogImageUrl}
-                    onChange={(url) => setProdForm({ ...prodForm, ogImageUrl: url })}
-                    label="Upload Product Cover Image (Auto WebP)"
+                    onChange={(url) =>
+                      setProdForm({ ...prodForm, ogImageUrl: url })
+                    }
+                    label="Product Cover Image (Auto WebP)"
                   />
 
-                  <div className="space-y-3 rounded-2xl border border-border bg-secondary/40 p-4">
+                  {/* Multi-Option (>2) & Per-Variant Image Matrix */}
+                  <div className="space-y-3 rounded-xl border border-border bg-secondary/30 p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <p className="text-xs font-semibold text-foreground">
-                          Dynamic Options &amp; Variant Matrix
+                          Options &amp; Variant Matrix (Supports 3+ Options &amp; Per-Variant Photos)
                         </p>
-                        {autoPreviewCount > 0 ? (
+                        {autoMatrixPreview.count > 0 ? (
                           <Badge variant="secondary">
-                            {autoPreviewCount} variant(s)
+                            {autoMatrixPreview.count} variant(s)
+                            {autoMatrixPreview.truncated
+                              ? ` (capped at ${MAX_MATRIX_VARIANTS})`
+                              : ""}
                           </Badge>
                         ) : null}
                       </div>
-                      <div className="flex gap-2">
+                      <div className="flex flex-wrap gap-2">
                         <Button
                           type="button"
                           size="sm"
                           variant="outline"
                           onClick={() =>
-                            setOptionDrafts([...optionDrafts, { name: "", rawValues: "" }])
+                            setOptionDrafts([
+                              ...optionDrafts,
+                              { name: "", rawValues: "" },
+                            ])
                           }
                         >
                           <Plus className="h-3.5 w-3.5" /> Add Option
@@ -634,82 +955,162 @@ export default function AdminCatalogPage() {
                           type="button"
                           size="sm"
                           variant="secondary"
+                          onClick={() => {
+                            const res = buildMatrix(
+                              optionDrafts,
+                              prodForm.title || "PROD",
+                              prodForm.sellingPrice,
+                              prodForm.buyingPrice
+                            );
+                            setVariantDrafts(res.drafts);
+                            if (res.truncated) {
+                              toast.info(
+                                `Matrix capped at ${MAX_MATRIX_VARIANTS} variants for performance.`
+                              );
+                            }
+                          }}
+                        >
+                          <Grid3x3 className="h-3.5 w-3.5" /> Generate Matrix
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
                           onClick={() =>
-                            setVariantDrafts(
-                              buildMatrix(
-                                optionDrafts,
-                                prodForm.title || "PROD",
-                                prodForm.basePrice,
-                                prodForm.costPrice
-                              )
-                            )
+                            setVariantDrafts((prev) => [
+                              ...prev,
+                              {
+                                sku: `${(prodForm.title || "SKU")
+                                  .toUpperCase()
+                                  .replace(/[^A-Z0-9]+/g, "-")
+                                  .slice(0, 12)}-V${prev.length + 1}`,
+                                optionValues: {
+                                  Variant: `Option ${prev.length + 1}`,
+                                },
+                                price: prodForm.sellingPrice || "0.00",
+                                costPrice: prodForm.buyingPrice || "0.00",
+                                weightGrams: 0,
+                                initialStock: 10,
+                                imageUrl: null,
+                              },
+                            ])
                           }
                         >
-                          <Sparkles className="h-3.5 w-3.5" /> Generate Matrix
+                          <Plus className="h-3.5 w-3.5" /> Add Custom Variant
                         </Button>
                       </div>
                     </div>
 
-                    {optionDrafts.map((opt, idx) => (
-                      <div key={idx} className="flex items-center gap-2">
-                        <Input
-                          className="w-1/3"
-                          placeholder="Option Name (e.g. Size)"
-                          value={opt.name}
-                          onChange={(e) => {
-                            const next = [...optionDrafts];
-                            next[idx] = { ...opt, name: e.target.value };
-                            setOptionDrafts(next);
-                          }}
-                        />
-                        <Input
-                          className="flex-1"
-                          placeholder="Comma-separated values (e.g. S, M, L)"
-                          value={opt.rawValues}
-                          onChange={(e) => {
-                            const next = [...optionDrafts];
-                            next[idx] = { ...opt, rawValues: e.target.value };
-                            setOptionDrafts(next);
-                          }}
-                        />
-                        <Button
-                          type="button"
-                          size="icon"
-                          variant="ghost"
-                          title="Remove option"
-                          onClick={() =>
-                            setOptionDrafts(optionDrafts.filter((_, i) => i !== idx))
-                          }
-                        >
-                          <X className="size-3.5 text-muted-foreground" />
-                        </Button>
-                      </div>
-                    ))}
+                    {optionDrafts.map((opt, idx) => {
+                      const chips = opt.rawValues
+                        .split(",")
+                        .map((v) => v.trim())
+                        .filter(Boolean);
+                      return (
+                        <div key={idx} className="space-y-1.5">
+                          <div className="flex items-center gap-2">
+                            <Input
+                              className="w-1/3"
+                              placeholder="Option Name (e.g. Color, Size, Material)"
+                              value={opt.name}
+                              onChange={(e) => {
+                                const next = [...optionDrafts];
+                                next[idx] = { ...opt, name: e.target.value };
+                                setOptionDrafts(next);
+                              }}
+                            />
+                            <Input
+                              className="flex-1"
+                              placeholder="Comma-separated values (e.g. Black, Silver, Navy)"
+                              value={opt.rawValues}
+                              onChange={(e) => {
+                                const next = [...optionDrafts];
+                                next[idx] = { ...opt, rawValues: e.target.value };
+                                setOptionDrafts(next);
+                              }}
+                            />
+                            <Button
+                              type="button"
+                              size="icon"
+                              variant="ghost"
+                              title="Remove option"
+                              onClick={() =>
+                                setOptionDrafts(
+                                  optionDrafts.filter((_, i) => i !== idx)
+                                )
+                              }
+                            >
+                              <X className="size-3.5 text-muted-foreground" />
+                            </Button>
+                          </div>
+                          {chips.length > 0 ? (
+                            <div className="flex flex-wrap gap-1 pl-1">
+                              {chips.map((c) => (
+                                <span
+                                  key={c}
+                                  className="rounded-md bg-secondary px-2 py-0.5 text-[10.5px] text-muted-foreground"
+                                >
+                                  {c}
+                                </span>
+                              ))}
+                            </div>
+                          ) : null}
+                        </div>
+                      );
+                    })}
 
                     {variantDrafts.length > 0 ? (
                       <div className="overflow-x-auto rounded-xl border border-border bg-card">
                         <table className="w-full text-left text-xs">
                           <thead className="border-b border-border bg-secondary/60 text-muted-foreground">
                             <tr>
+                              <th className="w-14 px-3 py-2">Photo</th>
                               <th className="px-3 py-2">Variant</th>
                               <th className="px-3 py-2">SKU</th>
-                              <th className="px-3 py-2">Price</th>
-                              <th className="px-3 py-2">Cost</th>
-                              <th className="px-3 py-2">Initial Stock</th>
+                              <th className="px-3 py-2">Selling</th>
+                              <th className="px-3 py-2">Buying</th>
+                              <th className="px-3 py-2">Stock</th>
                               <th className="w-10 px-2 py-2" />
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-border/70">
                             {variantDrafts.map((v, idx) => (
                               <tr key={idx}>
+                                <td className="px-3 py-1.5">
+                                  <label
+                                    title="Upload variant image"
+                                    className="relative flex size-9 cursor-pointer items-center justify-center overflow-hidden rounded-lg border border-border bg-secondary/40 hover:bg-secondary"
+                                  >
+                                    {v.imageUrl ? (
+                                      /* eslint-disable-next-line @next/next/no-img-element */
+                                      <img
+                                        src={v.imageUrl}
+                                        alt={v.sku}
+                                        className="size-full object-cover"
+                                      />
+                                    ) : (
+                                      <ImagePlus className="size-4 text-muted-foreground" />
+                                    )}
+                                    <input
+                                      type="file"
+                                      accept="image/*"
+                                      className="hidden"
+                                      disabled={uploadingVariantIdx === idx}
+                                      onChange={(e) => {
+                                        const f = e.target.files?.[0];
+                                        if (f) void uploadVariantImage(idx, f);
+                                      }}
+                                    />
+                                  </label>
+                                </td>
                                 <td className="px-3 py-1.5 font-medium">
                                   {Object.entries(v.optionValues)
                                     .map(([k, val]) => `${k}: ${val}`)
-                                    .join(" / ")}
+                                    .join(" / ") || "Custom"}
                                 </td>
                                 <td className="px-3 py-1.5">
                                   <Input
-                                    className="h-7 text-xs font-mono"
+                                    className="h-7 font-mono text-xs"
                                     value={v.sku}
                                     onChange={(e) => {
                                       const next = [...variantDrafts];
@@ -735,7 +1136,10 @@ export default function AdminCatalogPage() {
                                     value={v.costPrice}
                                     onChange={(e) => {
                                       const next = [...variantDrafts];
-                                      next[idx] = { ...v, costPrice: e.target.value };
+                                      next[idx] = {
+                                        ...v,
+                                        costPrice: e.target.value,
+                                      };
                                       setVariantDrafts(next);
                                     }}
                                   />
@@ -780,22 +1184,82 @@ export default function AdminCatalogPage() {
                     ) : null}
                   </div>
 
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between">
+                  {/* Custom Specifications + Bulk List Paste */}
+                  <div className="space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-semibold text-foreground">
-                        Custom Specifications (e.g. Warranty, Fabric)
+                        Specifications (e.g. Warranty, Material, Dimensions)
                       </span>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() =>
-                          setSpecDrafts([...specDrafts, { specKey: "", specValue: "" }])
-                        }
-                      >
-                        <Plus className="h-3.5 w-3.5" /> Add Spec
-                      </Button>
+                      <div className="flex gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() =>
+                            setShowBulkSpecPaste((prev) => !prev)
+                          }
+                        >
+                          <ClipboardPaste className="h-3.5 w-3.5" /> Paste Bulk List
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() =>
+                            setSpecDrafts([
+                              ...specDrafts,
+                              { specKey: "", specValue: "" },
+                            ])
+                          }
+                        >
+                          <Plus className="h-3.5 w-3.5" /> Add Spec
+                        </Button>
+                      </div>
                     </div>
+
+                    {showBulkSpecPaste ? (
+                      <div className="space-y-2 rounded-xl border border-border bg-secondary/30 p-3">
+                        <Textarea
+                          className="min-h-[84px] font-mono text-xs"
+                          placeholder={`Paste one spec per line (Key: Value, Key - Value, or Tab-separated):\nMaterial: 100% Organic Cotton\nWeight: 220 GSM\nWarranty: 6 Months`}
+                          value={bulkSpecText}
+                          onChange={(e) => setBulkSpecText(e.target.value)}
+                        />
+                        <div className="flex justify-end gap-2">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => {
+                              setShowBulkSpecPaste(false);
+                              setBulkSpecText("");
+                            }}
+                          >
+                            Cancel
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            onClick={() => {
+                              const parsed = parseBulkSpecs(bulkSpecText);
+                              if (parsed.length === 0) {
+                                toast.error(
+                                  "Could not parse specs. Use 'Key: Value' per line."
+                                );
+                                return;
+                              }
+                              setSpecDrafts((prev) => [...prev, ...parsed]);
+                              setBulkSpecText("");
+                              setShowBulkSpecPaste(false);
+                              toast.success(`Added ${parsed.length} specification(s).`);
+                            }}
+                          >
+                            Parse &amp; Add Specs
+                          </Button>
+                        </div>
+                      </div>
+                    ) : null}
+
                     {specDrafts.map((s, idx) => (
                       <div key={idx} className="flex items-center gap-2">
                         <Input
@@ -822,7 +1286,9 @@ export default function AdminCatalogPage() {
                           variant="ghost"
                           title="Remove specification"
                           onClick={() =>
-                            setSpecDrafts(specDrafts.filter((_, i) => i !== idx))
+                            setSpecDrafts(
+                              specDrafts.filter((_, i) => i !== idx)
+                            )
                           }
                         >
                           <X className="size-3.5 text-muted-foreground" />
@@ -831,18 +1297,24 @@ export default function AdminCatalogPage() {
                     ))}
                   </div>
 
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
                     <label className="flex items-center gap-2 text-xs text-muted-foreground">
                       <input
                         type="checkbox"
                         checked={prodForm.isPreorder}
                         onChange={(e) =>
-                          setProdForm({ ...prodForm, isPreorder: e.target.checked })
+                          setProdForm({
+                            ...prodForm,
+                            isPreorder: e.target.checked,
+                          })
                         }
                       />
                       Allow Pre-Order (sellable when stock = 0)
                     </label>
-                    <Button type="submit" disabled={!prodForm.categoryId}>
+                    <Button
+                      type="submit"
+                      disabled={!prodForm.categoryId || !prodForm.sellingPrice}
+                    >
                       <Plus className="h-4 w-4" /> Create Product
                     </Button>
                   </div>
@@ -852,7 +1324,7 @@ export default function AdminCatalogPage() {
           ) : null}
 
           {/* Filter & Search Bar */}
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             <div className="relative min-w-[220px] flex-1">
               <Search className="pointer-events-none absolute top-2.5 left-3 size-4 text-muted-foreground" />
               <Input
@@ -886,7 +1358,18 @@ export default function AdminCatalogPage() {
                 </option>
               ))}
             </Select>
-            {productSearch || categoryFilter || brandFilter ? (
+            <button
+              type="button"
+              onClick={() => setLowStockOnly((prev) => !prev)}
+              className={`h-9 cursor-pointer rounded-xl border px-3 text-xs font-medium transition-colors ${
+                lowStockOnly
+                  ? "border-amber-500/40 bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                  : "border-border bg-card text-muted-foreground hover:bg-secondary hover:text-foreground"
+              }`}
+            >
+              Low Stock Only
+            </button>
+            {productSearch || categoryFilter || brandFilter || lowStockOnly ? (
               <Button
                 size="sm"
                 variant="ghost"
@@ -894,6 +1377,7 @@ export default function AdminCatalogPage() {
                   setProductSearch("");
                   setCategoryFilter("");
                   setBrandFilter("");
+                  setLowStockOnly(false);
                 }}
               >
                 Clear
@@ -908,8 +1392,17 @@ export default function AdminCatalogPage() {
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
-              {filteredProducts.length === 0 ? (
-                <p className="py-6 text-center text-xs text-muted-foreground">
+              {loading ? (
+                <div className="space-y-3">
+                  {[1, 2, 3].map((n) => (
+                    <div
+                      key={n}
+                      className="h-24 animate-pulse rounded-xl bg-secondary/50"
+                    />
+                  ))}
+                </div>
+              ) : filteredProducts.length === 0 ? (
+                <p className="py-8 text-center text-xs text-muted-foreground">
                   {products.length === 0
                     ? "No products yet. Create a category first, then click New Product above."
                     : "No products match your search or filters."}
@@ -948,6 +1441,11 @@ export default function AdminCatalogPage() {
                             {p.brandName ? (
                               <Badge variant="secondary">{p.brandName}</Badge>
                             ) : null}
+                            {p.collections?.map((col) => (
+                              <Badge key={col.id} variant="secondary">
+                                {col.name}
+                              </Badge>
+                            ))}
                             <Badge
                               variant={
                                 p.totalAvailableStock > 0 ? "success" : "danger"
@@ -974,32 +1472,38 @@ export default function AdminCatalogPage() {
                         >
                           <Pencil className="size-3.5 text-muted-foreground" />
                         </Button>
-                        <Button
-                          size="icon"
-                          variant="ghost"
+                        <ConfirmDeleteButton
                           title="Delete product"
-                          onClick={() =>
+                          onConfirm={() =>
                             void runAction(async () => {
-                              await adminFetch(`/api/admin/catalog/products/${p.id}`, {
-                                method: "DELETE",
-                              });
+                              await adminFetch(
+                                `/api/admin/catalog/products/${p.id}`,
+                                { method: "DELETE" }
+                              );
                             }, "Product deleted.")
                           }
-                        >
-                          <Trash2 className="size-3.5 text-muted-foreground" />
-                        </Button>
+                        />
                       </div>
                     </div>
 
                     <div className="grid gap-1.5 pt-1">
                       {p.variants.map((v) => {
                         const draftVal = stockDrafts[v.id] ?? "";
+                        const isEditingPrice = editingPriceVariantId === v.id;
                         return (
                           <div
                             key={v.id}
                             className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-secondary/60 px-3 py-1.5 text-xs"
                           >
                             <div className="flex flex-wrap items-center gap-2">
+                              {v.imageUrl ? (
+                                /* eslint-disable-next-line @next/next/no-img-element */
+                                <img
+                                  src={v.imageUrl}
+                                  alt={v.sku}
+                                  className="size-6 rounded border border-border object-cover"
+                                />
+                              ) : null}
                               <code className="font-mono font-medium text-foreground">
                                 {v.sku}
                               </code>
@@ -1008,9 +1512,86 @@ export default function AdminCatalogPage() {
                                   .map(([k, val]) => `${k}: ${val}`)
                                   .join(" · ") || "Default"}
                               </span>
-                              <span className="font-medium tabular-nums text-foreground">
-                                ৳{v.price} (Cost ৳{v.costPrice})
-                              </span>
+
+                              {isEditingPrice ? (
+                                <form
+                                  className="inline-flex items-center gap-1"
+                                  onSubmit={(e) => {
+                                    e.preventDefault();
+                                    void runAction(async () => {
+                                      await adminFetch(
+                                        `/api/admin/catalog/variants/${v.id}`,
+                                        {
+                                          method: "PATCH",
+                                          body: JSON.stringify({
+                                            price: inlinePriceDraft.price,
+                                            costPrice: inlinePriceDraft.costPrice,
+                                          }),
+                                        }
+                                      );
+                                      setEditingPriceVariantId(null);
+                                    }, `Updated pricing for ${v.sku}.`);
+                                  }}
+                                >
+                                  <Input
+                                    className="h-6 w-20 px-1.5 text-[11px]"
+                                    placeholder="Sell"
+                                    value={inlinePriceDraft.price}
+                                    onChange={(e) =>
+                                      setInlinePriceDraft({
+                                        ...inlinePriceDraft,
+                                        price: e.target.value,
+                                      })
+                                    }
+                                  />
+                                  <Input
+                                    className="h-6 w-20 px-1.5 text-[11px]"
+                                    placeholder="Buy"
+                                    value={inlinePriceDraft.costPrice}
+                                    onChange={(e) =>
+                                      setInlinePriceDraft({
+                                        ...inlinePriceDraft,
+                                        costPrice: e.target.value,
+                                      })
+                                    }
+                                  />
+                                  <Button
+                                    type="submit"
+                                    size="icon"
+                                    variant="secondary"
+                                    className="size-6"
+                                  >
+                                    <Check className="size-3" />
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    size="icon"
+                                    variant="ghost"
+                                    className="size-6"
+                                    onClick={() => setEditingPriceVariantId(null)}
+                                  >
+                                    <X className="size-3" />
+                                  </Button>
+                                </form>
+                              ) : (
+                                <button
+                                  type="button"
+                                  title="Click to edit selling/buying price"
+                                  onClick={() => {
+                                    setEditingPriceVariantId(v.id);
+                                    setInlinePriceDraft({
+                                      price: v.price,
+                                      costPrice: v.costPrice,
+                                    });
+                                  }}
+                                  className="cursor-pointer rounded px-1.5 py-0.5 font-medium tabular-nums text-foreground transition-colors hover:bg-card"
+                                >
+                                  Sell ৳{v.price}{" "}
+                                  <span className="text-muted-foreground">
+                                    (Buy ৳{v.costPrice})
+                                  </span>
+                                </button>
+                              )}
                             </div>
 
                             <div className="flex flex-wrap items-center gap-1.5 tabular-nums text-muted-foreground">
@@ -1160,12 +1741,13 @@ export default function AdminCatalogPage() {
                           title: editProdForm.title,
                           categoryId: editProdForm.categoryId,
                           brandId: editProdForm.brandId || null,
-                          basePrice: editProdForm.basePrice,
-                          costPrice: editProdForm.costPrice || null,
+                          basePrice: editProdForm.sellingPrice,
+                          costPrice: editProdForm.buyingPrice || null,
                           descriptionHtml: editProdForm.descriptionHtml,
                           ogImageUrl: editProdForm.ogImageUrl || null,
                           isActive: editProdForm.isActive,
                           isPreorder: editProdForm.isPreorder,
+                          collectionIds: editProdForm.collectionIds,
                         }),
                       }
                     );
@@ -1173,99 +1755,125 @@ export default function AdminCatalogPage() {
                   }, "Product updated.");
                 }}
               >
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-foreground">
-                    Product Title
-                  </label>
-                  <Input
+                <FloatingInput
+                  required
+                  label="Product Title *"
+                  value={editProdForm.title}
+                  onChange={(e) =>
+                    setEditProdForm({ ...editProdForm, title: e.target.value })
+                  }
+                />
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Select
                     required
-                    value={editProdForm.title}
+                    className="h-10"
+                    value={editProdForm.categoryId}
                     onChange={(e) =>
-                      setEditProdForm({ ...editProdForm, title: e.target.value })
+                      setEditProdForm({
+                        ...editProdForm,
+                        categoryId: e.target.value,
+                      })
+                    }
+                  >
+                    {orderedCategories.map(({ cat, depth }) => (
+                      <option key={cat.id} value={cat.id}>
+                        {depth > 0 ? `${"— ".repeat(depth)}${cat.name}` : cat.name}
+                      </option>
+                    ))}
+                  </Select>
+                  <Select
+                    className="h-10"
+                    value={editProdForm.brandId}
+                    onChange={(e) =>
+                      setEditProdForm({
+                        ...editProdForm,
+                        brandId: e.target.value,
+                      })
+                    }
+                  >
+                    <option value="">No Brand</option>
+                    {brands.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <FloatingInput
+                    required
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    label="Selling Price *"
+                    value={editProdForm.sellingPrice}
+                    onChange={(e) =>
+                      setEditProdForm({
+                        ...editProdForm,
+                        sellingPrice: e.target.value,
+                      })
+                    }
+                  />
+                  <FloatingInput
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    label="Buying Price"
+                    value={editProdForm.buyingPrice}
+                    onChange={(e) =>
+                      setEditProdForm({
+                        ...editProdForm,
+                        buyingPrice: e.target.value,
+                      })
                     }
                   />
                 </div>
 
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-foreground">
-                      Category
+                {collections.length > 0 ? (
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-medium text-foreground">
+                      Collections
                     </label>
-                    <Select
-                      required
-                      value={editProdForm.categoryId}
-                      onChange={(e) =>
-                        setEditProdForm({
-                          ...editProdForm,
-                          categoryId: e.target.value,
-                        })
-                      }
-                    >
-                      {orderedCategories.map(({ cat, depth }) => (
-                        <option key={cat.id} value={cat.id}>
-                          {depth > 0 ? `${"— ".repeat(depth)}${cat.name}` : cat.name}
-                        </option>
-                      ))}
-                    </Select>
+                    <div className="flex flex-wrap gap-1.5">
+                      {collections.map((col) => {
+                        const selected = editProdForm.collectionIds.includes(
+                          col.id
+                        );
+                        return (
+                          <button
+                            key={col.id}
+                            type="button"
+                            onClick={() =>
+                              toggleCollectionId(
+                                editProdForm.collectionIds,
+                                col.id,
+                                (next) =>
+                                  setEditProdForm({
+                                    ...editProdForm,
+                                    collectionIds: next,
+                                  })
+                              )
+                            }
+                            className={`inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
+                              selected
+                                ? "border-primary bg-primary text-primary-foreground"
+                                : "border-border bg-secondary/40 text-muted-foreground hover:bg-secondary"
+                            }`}
+                          >
+                            {selected ? <Check className="size-3" /> : null}
+                            {col.name}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-foreground">
-                      Brand
-                    </label>
-                    <Select
-                      value={editProdForm.brandId}
-                      onChange={(e) =>
-                        setEditProdForm({
-                          ...editProdForm,
-                          brandId: e.target.value,
-                        })
-                      }
-                    >
-                      <option value="">No Brand</option>
-                      {brands.map((b) => (
-                        <option key={b.id} value={b.id}>
-                          {b.name}
-                        </option>
-                      ))}
-                    </Select>
-                  </div>
-                </div>
-
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-foreground">
-                      Base Price
-                    </label>
-                    <Input
-                      required
-                      value={editProdForm.basePrice}
-                      onChange={(e) =>
-                        setEditProdForm({
-                          ...editProdForm,
-                          basePrice: e.target.value,
-                        })
-                      }
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-foreground">
-                      Cost Price
-                    </label>
-                    <Input
-                      value={editProdForm.costPrice}
-                      onChange={(e) =>
-                        setEditProdForm({
-                          ...editProdForm,
-                          costPrice: e.target.value,
-                        })
-                      }
-                    />
-                  </div>
-                </div>
+                ) : null}
 
                 <div>
                   <label className="mb-1 block text-xs font-medium text-foreground">
-                    Description
+                    Description (HTML)
                   </label>
                   <Textarea
                     value={editProdForm.descriptionHtml}
@@ -1350,47 +1958,41 @@ export default function AdminCatalogPage() {
                 onSubmit={(e) => {
                   e.preventDefault();
                   void runAction(async () => {
+                    const payload = {
+                      name: catForm.name,
+                      parentId: catForm.parentId || null,
+                      imageUrl: catForm.imageUrl || null,
+                      seoTitle: catForm.seoTitle || null,
+                      seoDescription: catForm.seoDescription || null,
+                      sortOrder: Number.parseInt(catForm.sortOrder, 10) || 0,
+                      isActive: catForm.isActive,
+                    };
                     if (editingCatId) {
                       await adminFetch(
                         `/api/admin/catalog/categories/${editingCatId}`,
-                        {
-                          method: "PATCH",
-                          body: JSON.stringify({
-                            name: catForm.name,
-                            parentId: catForm.parentId || null,
-                            seoTitle: catForm.seoTitle || null,
-                            isActive: catForm.isActive,
-                          }),
-                        }
+                        { method: "PATCH", body: JSON.stringify(payload) }
                       );
                       cancelEditCategory();
                     } else {
                       await adminFetch("/api/admin/catalog/categories", {
                         method: "POST",
-                        body: JSON.stringify({
-                          name: catForm.name,
-                          parentId: catForm.parentId || null,
-                          seoTitle: catForm.seoTitle || null,
-                          isActive: catForm.isActive,
-                        }),
+                        body: JSON.stringify(payload),
                       });
-                      setCatForm({
-                        name: "",
-                        parentId: "",
-                        seoTitle: "",
-                        isActive: true,
-                      });
+                      cancelEditCategory();
                     }
                   }, editingCatId ? "Category updated." : "Category created.");
                 }}
               >
-                <Input
+                <FloatingInput
                   required
-                  placeholder="Category Name (e.g. Footwear)"
+                  label="Category Name *"
                   value={catForm.name}
-                  onChange={(e) => setCatForm({ ...catForm, name: e.target.value })}
+                  onChange={(e) =>
+                    setCatForm({ ...catForm, name: e.target.value })
+                  }
                 />
                 <Select
+                  className="h-10"
                   value={catForm.parentId}
                   onChange={(e) =>
                     setCatForm({ ...catForm, parentId: e.target.value })
@@ -1405,12 +2007,36 @@ export default function AdminCatalogPage() {
                       </option>
                     ))}
                 </Select>
-                <Input
-                  placeholder="SEO Title (optional)"
-                  value={catForm.seoTitle}
+                <div className="grid grid-cols-2 gap-2">
+                  <FloatingInput
+                    type="number"
+                    label="Sort Order"
+                    value={catForm.sortOrder}
+                    onChange={(e) =>
+                      setCatForm({ ...catForm, sortOrder: e.target.value })
+                    }
+                  />
+                  <FloatingInput
+                    label="SEO Title"
+                    value={catForm.seoTitle}
+                    onChange={(e) =>
+                      setCatForm({ ...catForm, seoTitle: e.target.value })
+                    }
+                  />
+                </div>
+                <Textarea
+                  className="min-h-[68px]"
+                  placeholder="SEO Description (optional)"
+                  value={catForm.seoDescription}
                   onChange={(e) =>
-                    setCatForm({ ...catForm, seoTitle: e.target.value })
+                    setCatForm({ ...catForm, seoDescription: e.target.value })
                   }
+                />
+                <ImageUploader
+                  folder="categories"
+                  value={catForm.imageUrl}
+                  onChange={(url) => setCatForm({ ...catForm, imageUrl: url })}
+                  label="Category Cover Image (WebP)"
                 />
                 <label className="flex items-center gap-2 text-xs text-muted-foreground">
                   <input
@@ -1420,7 +2046,7 @@ export default function AdminCatalogPage() {
                       setCatForm({ ...catForm, isActive: e.target.checked })
                     }
                   />
-                  Active
+                  Active on Storefront
                 </label>
                 <div className="flex gap-2">
                   <Button type="submit" className="flex-1">
@@ -1448,7 +2074,7 @@ export default function AdminCatalogPage() {
 
           <Card className="lg:col-span-2">
             <CardHeader>
-              <CardTitle>Categories ({categories.length})</CardTitle>
+              <CardTitle>Category Tree ({categories.length})</CardTitle>
             </CardHeader>
             <CardContent className="space-y-2">
               {orderedCategories.length === 0 ? (
@@ -1461,31 +2087,70 @@ export default function AdminCatalogPage() {
                   return (
                     <div
                       key={cat.id}
-                      style={{ marginLeft: depth > 0 ? `${Math.min(depth, 3) * 20}px` : undefined }}
+                      style={{
+                        marginLeft:
+                          depth > 0 ? `${Math.min(depth, 3) * 20}px` : undefined,
+                      }}
                       className="flex items-center justify-between gap-2 rounded-xl border border-border bg-secondary/40 px-3 py-2 text-sm"
                     >
-                      <div className="flex min-w-0 flex-wrap items-center gap-2">
+                      <div className="flex min-w-0 items-center gap-2.5">
                         {depth > 0 ? (
                           <CornerDownRight className="size-3.5 shrink-0 text-muted-foreground" />
                         ) : null}
-                        <span className="font-medium text-foreground">
-                          {cat.name}
-                        </span>
-                        <span className="font-mono text-xs text-muted-foreground">
-                          /{cat.slug}
-                        </span>
-                        {parentName ? (
-                          <Badge variant="secondary">in {parentName}</Badge>
+                        {cat.imageUrl ? (
+                          /* eslint-disable-next-line @next/next/no-img-element */
+                          <img
+                            src={cat.imageUrl}
+                            alt={cat.name}
+                            className="size-8 shrink-0 rounded-lg border border-border object-cover"
+                          />
                         ) : null}
-                        <Badge variant="secondary">
-                          {prodCount} {prodCount === 1 ? "product" : "products"}
-                        </Badge>
-                        {!cat.isActive ? (
-                          <Badge variant="warning">Inactive</Badge>
-                        ) : null}
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-medium text-foreground">
+                            {cat.name}
+                          </span>
+                          <span className="font-mono text-xs text-muted-foreground">
+                            /{cat.slug}
+                          </span>
+                          {parentName ? (
+                            <Badge variant="secondary">in {parentName}</Badge>
+                          ) : null}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              jumpToProductsFiltered({ categoryId: cat.id })
+                            }
+                            className="cursor-pointer rounded-full bg-secondary px-2 py-0.5 text-[11px] font-medium text-foreground hover:bg-accent"
+                          >
+                            {prodCount} {prodCount === 1 ? "product" : "products"}
+                          </button>
+                        </div>
                       </div>
 
                       <div className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void runAction(async () => {
+                              await adminFetch(
+                                `/api/admin/catalog/categories/${cat.id}`,
+                                {
+                                  method: "PATCH",
+                                  body: JSON.stringify({
+                                    isActive: !cat.isActive,
+                                  }),
+                                }
+                              );
+                            }, `${cat.name} marked ${cat.isActive ? "inactive" : "active"}.`)
+                          }
+                          className={`cursor-pointer rounded-full px-2 py-0.5 text-[10.5px] font-medium ${
+                            cat.isActive
+                              ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                              : "bg-secondary text-muted-foreground"
+                          }`}
+                        >
+                          {cat.isActive ? "Active" : "Inactive"}
+                        </button>
                         <Button
                           size="icon"
                           variant="ghost"
@@ -1494,11 +2159,9 @@ export default function AdminCatalogPage() {
                         >
                           <Pencil className="size-3.5 text-muted-foreground" />
                         </Button>
-                        <Button
-                          size="icon"
-                          variant="ghost"
+                        <ConfirmDeleteButton
                           title="Delete category"
-                          onClick={() =>
+                          onConfirm={() =>
                             void runAction(async () => {
                               await adminFetch(
                                 `/api/admin/catalog/categories/${cat.id}`,
@@ -1506,9 +2169,7 @@ export default function AdminCatalogPage() {
                               );
                             }, "Category deleted.")
                           }
-                        >
-                          <Trash2 className="size-3.5 text-muted-foreground" />
-                        </Button>
+                        />
                       </div>
                     </div>
                   );
@@ -1534,36 +2195,30 @@ export default function AdminCatalogPage() {
                 onSubmit={(e) => {
                   e.preventDefault();
                   void runAction(async () => {
+                    const payload = {
+                      name: brandForm.name,
+                      logoUrl: brandForm.logoUrl || null,
+                      isActive: brandForm.isActive,
+                    };
                     if (editingBrandId) {
                       await adminFetch(
                         `/api/admin/catalog/brands/${editingBrandId}`,
-                        {
-                          method: "PATCH",
-                          body: JSON.stringify({
-                            name: brandForm.name,
-                            logoUrl: brandForm.logoUrl || null,
-                            isActive: brandForm.isActive,
-                          }),
-                        }
+                        { method: "PATCH", body: JSON.stringify(payload) }
                       );
                       cancelEditBrand();
                     } else {
                       await adminFetch("/api/admin/catalog/brands", {
                         method: "POST",
-                        body: JSON.stringify({
-                          name: brandForm.name,
-                          logoUrl: brandForm.logoUrl || null,
-                          isActive: brandForm.isActive,
-                        }),
+                        body: JSON.stringify(payload),
                       });
-                      setBrandForm({ name: "", logoUrl: "", isActive: true });
+                      cancelEditBrand();
                     }
                   }, editingBrandId ? "Brand updated." : "Brand created.");
                 }}
               >
-                <Input
+                <FloatingInput
                   required
-                  placeholder="Brand Name"
+                  label="Brand Name *"
                   value={brandForm.name}
                   onChange={(e) =>
                     setBrandForm({ ...brandForm, name: e.target.value })
@@ -1575,7 +2230,7 @@ export default function AdminCatalogPage() {
                   onChange={(url) =>
                     setBrandForm({ ...brandForm, logoUrl: url })
                   }
-                  label="Upload Brand Logo (WebP)"
+                  label="Brand Logo (WebP)"
                 />
                 <label className="flex items-center gap-2 text-xs text-muted-foreground">
                   <input
@@ -1585,7 +2240,7 @@ export default function AdminCatalogPage() {
                       setBrandForm({ ...brandForm, isActive: e.target.checked })
                     }
                   />
-                  Active
+                  Active on Storefront
                 </label>
                 <div className="flex gap-2">
                   <Button type="submit" className="flex-1">
@@ -1612,16 +2267,27 @@ export default function AdminCatalogPage() {
           </Card>
 
           <Card className="lg:col-span-2">
-            <CardHeader>
-              <CardTitle>Brands ({brands.length})</CardTitle>
+            <CardHeader className="flex flex-row items-center justify-between gap-3">
+              <CardTitle>Brands ({filteredBrands.length})</CardTitle>
+              <div className="relative w-52">
+                <Search className="pointer-events-none absolute top-2.5 left-2.5 size-3.5 text-muted-foreground" />
+                <Input
+                  className="h-8 pl-8 text-xs"
+                  placeholder="Search brands..."
+                  value={brandSearch}
+                  onChange={(e) => setBrandSearch(e.target.value)}
+                />
+              </div>
             </CardHeader>
             <CardContent className="space-y-2">
-              {brands.length === 0 ? (
+              {filteredBrands.length === 0 ? (
                 <p className="py-6 text-center text-xs text-muted-foreground">
-                  No brands yet. Add your first brand on the left.
+                  {brands.length === 0
+                    ? "No brands yet. Add your first brand on the left."
+                    : "No brands match your search."}
                 </p>
               ) : (
-                brands.map((b) => {
+                filteredBrands.map((b) => {
                   const prodCount = productCountByBrand.get(b.id) ?? 0;
                   return (
                     <div
@@ -1648,16 +2314,42 @@ export default function AdminCatalogPage() {
                           <span className="font-mono text-xs text-muted-foreground">
                             /{b.slug}
                           </span>
-                          <Badge variant="secondary">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              jumpToProductsFiltered({ brandId: b.id })
+                            }
+                            className="cursor-pointer rounded-full bg-secondary px-2 py-0.5 text-[11px] font-medium text-foreground hover:bg-accent"
+                          >
                             {prodCount} {prodCount === 1 ? "product" : "products"}
-                          </Badge>
-                          {!b.isActive ? (
-                            <Badge variant="warning">Inactive</Badge>
-                          ) : null}
+                          </button>
                         </div>
                       </div>
 
                       <div className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void runAction(async () => {
+                              await adminFetch(
+                                `/api/admin/catalog/brands/${b.id}`,
+                                {
+                                  method: "PATCH",
+                                  body: JSON.stringify({
+                                    isActive: !b.isActive,
+                                  }),
+                                }
+                              );
+                            }, `${b.name} marked ${b.isActive ? "inactive" : "active"}.`)
+                          }
+                          className={`cursor-pointer rounded-full px-2 py-0.5 text-[10.5px] font-medium ${
+                            b.isActive
+                              ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                              : "bg-secondary text-muted-foreground"
+                          }`}
+                        >
+                          {b.isActive ? "Active" : "Inactive"}
+                        </button>
                         <Button
                           size="icon"
                           variant="ghost"
@@ -1666,20 +2358,17 @@ export default function AdminCatalogPage() {
                         >
                           <Pencil className="size-3.5 text-muted-foreground" />
                         </Button>
-                        <Button
-                          size="icon"
-                          variant="ghost"
+                        <ConfirmDeleteButton
                           title="Delete brand"
-                          onClick={() =>
+                          onConfirm={() =>
                             void runAction(async () => {
-                              await adminFetch(`/api/admin/catalog/brands/${b.id}`, {
-                                method: "DELETE",
-                              });
+                              await adminFetch(
+                                `/api/admin/catalog/brands/${b.id}`,
+                                { method: "DELETE" }
+                              );
                             }, "Brand deleted.")
                           }
-                        >
-                          <Trash2 className="size-3.5 text-muted-foreground" />
-                        </Button>
+                        />
                       </div>
                     </div>
                   );
@@ -1836,7 +2525,7 @@ export default function AdminCatalogPage() {
             </CardHeader>
             <CardContent className="space-y-3 text-xs text-muted-foreground">
               <p>
-                Download all products, variants, SKUs, prices, cost prices, and default warehouse stock levels.
+                Download all products, variants, SKUs, selling/buying prices, and warehouse stock levels.
               </p>
               <div className="flex gap-2">
                 <a href="/api/admin/catalog/export?format=csv">

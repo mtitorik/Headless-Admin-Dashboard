@@ -61,6 +61,40 @@ interface AnalyticsOverview {
     purchases: number;
     viewToPurchasePct: number;
   }>;
+  topProducts?: Array<{
+    productId: string;
+    productTitle: string;
+    unitsSold: number;
+    orderCount: number;
+    revenue: number;
+    profit: number;
+    views: number;
+  }>;
+  topCategories?: Array<{
+    categoryId: string;
+    categoryName: string;
+    orderCount: number;
+    unitsSold: number;
+    revenue: number;
+    views: number;
+  }>;
+  couponPerformance?: Array<{
+    code: string;
+    discountLabel: string;
+    isActive: boolean;
+    lifetimeUsed: number;
+    usageLimit: number | null;
+    periodOrders: number;
+    periodRevenue: number;
+    periodDiscount: number;
+  }>;
+  offerSummary?: Array<{
+    id: string;
+    title: string;
+    offerType: string;
+    discountLabel: string;
+    isActive: boolean;
+  }>;
   channelAttribution: Array<{
     channel: string;
     orders: number;
@@ -95,6 +129,12 @@ export default function AdminAnalyticsPage() {
   const [adSpendRange, setAdSpendRange] = React.useState<
     "7" | "30" | "90" | "all"
   >("30");
+  const [productSort, setProductSort] = React.useState<
+    "unitsSold" | "profit" | "revenue" | "views"
+  >("unitsSold");
+  const [categorySort, setCategorySort] = React.useState<
+    "revenue" | "orderCount" | "unitsSold" | "views"
+  >("revenue");
   const [overview, setOverview] = React.useState<AnalyticsOverview | null>(null);
   const [adLogs, setAdLogs] = React.useState<AdSpendLog[]>([]);
   const [error, setError] = React.useState<string | null>(null);
@@ -326,6 +366,207 @@ export default function AdminAnalyticsPage() {
         attributedWindows={overview?.attributedWindows ?? []}
         dailyTrend={overview?.dailyTrend ?? []}
       />
+
+      {/* Merchandising, Category & Offer Performance Leaderboards */}
+      <div className="grid gap-6 lg:grid-cols-12">
+        {/* Top Products Leaderboard */}
+        <Card className="lg:col-span-6">
+          <CardHeader className="flex-row flex-wrap items-center justify-between gap-2">
+            <CardTitle>Top Products</CardTitle>
+            <SegmentedTabs
+              layoutId="top-products-sort"
+              value={productSort}
+              onChange={setProductSort}
+              items={[
+                { value: "unitsSold", label: "Most Sold" },
+                { value: "profit", label: "Highest Profit" },
+                { value: "revenue", label: "Revenue" },
+                { value: "views", label: "Views" },
+              ]}
+            />
+          </CardHeader>
+          <CardContent className="space-y-2 text-xs">
+            {(overview?.topProducts ?? []).length === 0 ? (
+              <p className="py-4 text-center text-muted-foreground">
+                No product performance data in this period.
+              </p>
+            ) : (
+              [...(overview?.topProducts ?? [])]
+                .sort((a, b) => b[productSort] - a[productSort])
+                .slice(0, 6)
+                .map((item, idx) => (
+                  <div
+                    key={item.productId}
+                    className="flex items-center justify-between gap-3 rounded-xl border border-border bg-secondary/35 px-3 py-2.5"
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <span className="flex size-5 shrink-0 items-center justify-center rounded-md bg-secondary font-mono text-[10.5px] font-semibold text-muted-foreground">
+                        {idx + 1}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="truncate font-medium text-foreground">
+                          {item.productTitle}
+                        </p>
+                        <p className="text-[11px] tabular-nums text-muted-foreground">
+                          {item.unitsSold} sold · {item.orderCount} orders ·{" "}
+                          {item.views} views
+                        </p>
+                      </div>
+                    </div>
+                    <div className="shrink-0 text-right tabular-nums">
+                      <p className="font-mono font-semibold text-foreground">
+                        {productSort === "unitsSold"
+                          ? `${item.unitsSold} units`
+                          : productSort === "profit"
+                            ? `৳${item.profit.toLocaleString("en-US", { maximumFractionDigits: 0 })}`
+                            : productSort === "views"
+                              ? `${item.views} views`
+                              : `৳${item.revenue.toLocaleString("en-US", { maximumFractionDigits: 0 })}`}
+                      </p>
+                      <p className="text-[10.5px] text-emerald-700 dark:text-emerald-300">
+                        Profit: ৳
+                        {item.profit.toLocaleString("en-US", {
+                          maximumFractionDigits: 0,
+                        })}
+                      </p>
+                    </div>
+                  </div>
+                ))
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Top Categories Leaderboard */}
+        <Card className="lg:col-span-6">
+          <CardHeader className="flex-row flex-wrap items-center justify-between gap-2">
+            <CardTitle>Top Categories</CardTitle>
+            <SegmentedTabs
+              layoutId="top-categories-sort"
+              value={categorySort}
+              onChange={setCategorySort}
+              items={[
+                { value: "revenue", label: "Sales" },
+                { value: "orderCount", label: "Orders" },
+                { value: "unitsSold", label: "Units" },
+                { value: "views", label: "Views" },
+              ]}
+            />
+          </CardHeader>
+          <CardContent className="space-y-2 text-xs">
+            {(overview?.topCategories ?? []).length === 0 ? (
+              <p className="py-4 text-center text-muted-foreground">
+                No category performance data in this period.
+              </p>
+            ) : (
+              [...(overview?.topCategories ?? [])]
+                .sort((a, b) => b[categorySort] - a[categorySort])
+                .slice(0, 6)
+                .map((cat, idx) => (
+                  <div
+                    key={cat.categoryId}
+                    className="flex items-center justify-between gap-3 rounded-xl border border-border bg-secondary/35 px-3 py-2.5"
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <span className="flex size-5 shrink-0 items-center justify-center rounded-md bg-secondary font-mono text-[10.5px] font-semibold text-muted-foreground">
+                        {idx + 1}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="truncate font-medium text-foreground">
+                          {cat.categoryName}
+                        </p>
+                        <p className="text-[11px] tabular-nums text-muted-foreground">
+                          {cat.orderCount} orders · {cat.unitsSold} units ·{" "}
+                          {cat.views} views
+                        </p>
+                      </div>
+                    </div>
+                    <span className="shrink-0 font-mono font-semibold tabular-nums text-foreground">
+                      {categorySort === "revenue"
+                        ? `৳${cat.revenue.toLocaleString("en-US", { maximumFractionDigits: 0 })}`
+                        : categorySort === "orderCount"
+                          ? `${cat.orderCount} orders`
+                          : categorySort === "unitsSold"
+                            ? `${cat.unitsSold} units`
+                            : `${cat.views} views`}
+                    </span>
+                  </div>
+                ))
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Offers & Coupons Performance */}
+        <Card className="lg:col-span-12">
+          <CardHeader>
+            <CardTitle>Offer &amp; Coupon Performance</CardTitle>
+          </CardHeader>
+          <CardContent className="grid gap-4 lg:grid-cols-2 text-xs">
+            <div className="space-y-2">
+              <p className="font-semibold uppercase tracking-wider text-[11px] text-muted-foreground">
+                Active Offers ({overview?.offerSummary?.length ?? 0})
+              </p>
+              {(overview?.offerSummary ?? []).length === 0 ? (
+                <p className="text-muted-foreground">No offers configured yet.</p>
+              ) : (
+                (overview?.offerSummary ?? []).map((o) => (
+                  <div
+                    key={o.id}
+                    className="flex items-center justify-between rounded-xl border border-border bg-secondary/35 px-3 py-2"
+                  >
+                    <div>
+                      <span className="font-medium text-foreground">
+                        {o.title}
+                      </span>
+                      <span className="ml-2 text-[11px] text-muted-foreground">
+                        {o.offerType.replace(/_/g, " ")}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Badge variant="success">{o.discountLabel}</Badge>
+                      <Badge variant={o.isActive ? "secondary" : "warning"}>
+                        {o.isActive ? "Active" : "Paused"}
+                      </Badge>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <p className="font-semibold uppercase tracking-wider text-[11px] text-muted-foreground">
+                Coupon Redemptions ({overview?.couponPerformance?.length ?? 0})
+              </p>
+              {(overview?.couponPerformance ?? []).length === 0 ? (
+                <p className="text-muted-foreground">No coupons configured yet.</p>
+              ) : (
+                (overview?.couponPerformance ?? []).map((c) => (
+                  <div
+                    key={c.code}
+                    className="flex items-center justify-between rounded-xl border border-border bg-secondary/35 px-3 py-2 tabular-nums"
+                  >
+                    <div>
+                      <span className="font-mono font-semibold text-foreground">
+                        {c.code}
+                      </span>
+                      <span className="ml-2 text-muted-foreground">
+                        {c.discountLabel} off · {c.lifetimeUsed} total uses
+                      </span>
+                    </div>
+                    <div className="text-right">
+                      <span className="font-mono font-semibold text-foreground">
+                        ৳{c.periodRevenue.toLocaleString("en-US", { maximumFractionDigits: 0 })}
+                      </span>
+                      <span className="ml-1.5 text-[11px] text-muted-foreground">
+                        ({c.periodOrders} orders)
+                      </span>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </CardContent>
+        </Card>
+      </div>
 
       <div className="grid gap-6 lg:grid-cols-3">
         <Card>

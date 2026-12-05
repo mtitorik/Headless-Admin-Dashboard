@@ -1,9 +1,15 @@
 import "../admin-theme.css";
 import { Suspense } from "react";
-import { and, count, eq, gt, inArray } from "drizzle-orm";
+import { and, count, eq, gt, inArray, lte } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
-import { orders, productReviews, returnRequests, stockReservations } from "@/db/schema";
+import {
+  inventoryLevels,
+  orders,
+  productReviews,
+  returnRequests,
+  stockReservations,
+} from "@/db/schema";
 import { getCurrentAdmin } from "@/lib/admin-auth";
 import { getStoreSettings } from "@/modules/cms/cms.service";
 import { AdminShell } from "@/components/admin/admin-shell";
@@ -24,6 +30,7 @@ export default async function AdminDashboardLayout({
     unbookedRows,
     pendingReturnRows,
     pendingReviewRows,
+    lowStockRows,
     activeLockRows,
   ] = await Promise.all([
     getStoreSettings(),
@@ -47,6 +54,10 @@ export default async function AdminDashboardLayout({
       .where(eq(productReviews.status, "pending")),
     db
       .select({ value: count() })
+      .from(inventoryLevels)
+      .where(lte(inventoryLevels.availableQty, inventoryLevels.lowStockThreshold)),
+    db
+      .select({ value: count() })
       .from(stockReservations)
       .where(
         and(
@@ -65,6 +76,7 @@ export default async function AdminDashboardLayout({
           unbookedOrders: unbookedRows[0]?.value ?? 0,
           pendingReturns: pendingReturnRows[0]?.value ?? 0,
           pendingReviews: pendingReviewRows[0]?.value ?? 0,
+          lowStockVariants: lowStockRows[0]?.value ?? 0,
           activeStockLocks: activeLockRows[0]?.value ?? 0,
         }}
       >
