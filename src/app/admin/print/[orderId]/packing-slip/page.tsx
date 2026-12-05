@@ -21,7 +21,11 @@ export default async function PackingSlipPage({
   return (
     <div className="min-h-screen bg-zinc-100 p-8 print:bg-white print:p-0">
       <div className="mx-auto max-w-3xl rounded-xl bg-white p-8 shadow-sm print:shadow-none">
-        <PrintToolbar label="Print Packing Slip" />
+        <PrintToolbar
+          orderId={orderId}
+          activeDoc="packing-slip"
+          label="Print Packing Slip"
+        />
 
         <div className="flex items-start justify-between border-b border-zinc-200 pb-4">
           <div>

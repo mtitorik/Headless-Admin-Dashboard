@@ -7,6 +7,7 @@ import {
   orderItems,
   orders,
   products,
+  returnRequests,
 } from "@/db/schema";
 import { AppError } from "@/lib/api-response";
 import { writeAuditLog } from "@/lib/audit";
@@ -191,10 +192,43 @@ const FUNNEL_STAGES = [
   "purchase",
 ] as const;
 
-export async function getAnalyticsOverview(days = 30) {
-  const safeDays = Math.min(Math.max(1, days), 365);
-  const since = new Date(Date.now() - safeDays * 24 * 60 * 60 * 1000);
-  const sinceDateStr = since.toISOString().slice(0, 10);
+export async function getAnalyticsOverview(
+  daysOrRange: number | { days?: number; startDate?: string; endDate?: string } = 30
+) {
+  const opts =
+    typeof daysOrRange === "number" ? { days: daysOrRange } : daysOrRange;
+
+  let since: Date;
+  let until: Date;
+  let sinceDateStr: string;
+  let untilDateStr: string;
+  let safeDays: number;
+
+  const isoDateRe = /^\d{4}-\d{2}-\d{2}$/;
+  if (
+    opts.startDate &&
+    opts.endDate &&
+    isoDateRe.test(opts.startDate) &&
+    isoDateRe.test(opts.endDate)
+  ) {
+    sinceDateStr = opts.startDate <= opts.endDate ? opts.startDate : opts.endDate;
+    untilDateStr = opts.endDate >= opts.startDate ? opts.endDate : opts.startDate;
+    since = new Date(`${sinceDateStr}T00:00:00.000Z`);
+    until = new Date(`${untilDateStr}T23:59:59.999Z`);
+    safeDays = Math.max(
+      1,
+      Math.min(
+        365,
+        Math.round((until.getTime() - since.getTime()) / (24 * 60 * 60 * 1000)) + 1
+      )
+    );
+  } else {
+    safeDays = Math.min(Math.max(1, opts.days ?? 30), 365);
+    until = new Date();
+    since = new Date(until.getTime() - (safeDays - 1) * 24 * 60 * 60 * 1000);
+    sinceDateStr = since.toISOString().slice(0, 10);
+    untilDateStr = until.toISOString().slice(0, 10);
+  }
 
   // 1. Funnel counts split by logged-in vs guest
   const funnelResult = await db.execute(sql`
@@ -204,7 +238,7 @@ export async function getAnalyticsOverview(days = 30) {
       COUNT(*) FILTER (WHERE customer_id IS NULL)::int AS guest_count,
       COUNT(*)::int AS total_count
     FROM analytics_events
-    WHERE created_at >= ${since}
+    WHERE created_at >= ${since} AND created_at <= ${until}
     GROUP BY event_type
   `);
 
@@ -257,7 +291,7 @@ export async function getAnalyticsOverview(days = 30) {
         MIN(created_at) AS first_intent_at
       FROM analytics_events
       WHERE event_type IN ('wishlist_add', 'cart_add', 'checkout_start')
-        AND created_at >= ${since}
+        AND created_at >= ${since} AND created_at <= ${until}
       GROUP BY 1, 2
     ),
     purchases AS (
@@ -266,7 +300,7 @@ export async function getAnalyticsOverview(days = 30) {
         created_at AS purchased_at
       FROM analytics_events
       WHERE event_type = 'purchase'
-        AND created_at >= ${since}
+        AND created_at >= ${since} AND created_at <= ${until}
     )
     SELECT
       i.event_type,
@@ -352,7 +386,12 @@ export async function getAnalyticsOverview(days = 30) {
   const periodOrders = await db
     .select()
     .from(orders)
-    .where(gte(orders.createdAt, since));
+    .where(
+      and(
+        gte(orders.createdAt, since),
+        sql`${orders.createdAt} <= ${until}`
+      )
+    );
 
   const validOrders = periodOrders.filter((o) => o.orderStatus !== "cancelled");
   const validOrderIds = validOrders.map((o) => o.id);
@@ -368,11 +407,17 @@ export async function getAnalyticsOverview(days = 30) {
   const periodAdSpend = await db
     .select()
     .from(adSpendLogs)
-    .where(gte(adSpendLogs.spendDate, sinceDateStr));
+    .where(
+      and(
+        gte(adSpendLogs.spendDate, sinceDateStr),
+        sql`${adSpendLogs.spendDate} <= ${untilDateStr}`
+      )
+    );
 
   let grossRevenue = 0;
   let discounts = 0;
   let coinRedemptionValue = 0;
+  let totalCoinsRedeemed = 0;
   let deliveryLoss = 0;
   let rtoCount = 0;
 
@@ -395,10 +440,12 @@ export async function getAnalyticsOverview(days = 30) {
       // Full delivery cost lost on RTO / returned orders
       deliveryLoss += actualDelCost;
     } else {
-      grossRevenue += subtotal + shippingFee;
+      // Industry-standard Gross Product Sales (excludes pass-through courier shipping fee)
+      grossRevenue += subtotal;
       discounts += discount;
       coinRedemptionValue += coinDisc;
-      // Subsidized shipping loss if actual courier cost > customer shipping_fee
+      totalCoinsRedeemed += o.coinsRedeemed;
+      // Net shipping subsidy when actual courier invoice > customer shipping_fee
       if (actualDelCost > shippingFee) {
         deliveryLoss += actualDelCost - shippingFee;
       }
@@ -428,6 +475,30 @@ export async function getAnalyticsOverview(days = 30) {
     cogs += Number.parseFloat(item.costPriceSnapshot) * item.quantity;
   }
 
+  // Subtract completed partial refunds on non-returned orders (Shopify / Triple Whale standard)
+  const nonReturnedOrderIds = validOrders
+    .filter((o) => !returnedOrderIds.has(o.id))
+    .map((o) => o.id);
+  const completedRefunds =
+    nonReturnedOrderIds.length > 0
+      ? await db
+          .select({ refundAmount: returnRequests.refundAmount })
+          .from(returnRequests)
+          .where(
+            and(
+              inArray(returnRequests.orderId, nonReturnedOrderIds),
+              eq(returnRequests.status, "completed")
+            )
+          )
+      : [];
+
+  let partialRefunds = 0;
+  for (const r of completedRefunds) {
+    if (r.refundAmount) {
+      partialRefunds += Number.parseFloat(r.refundAmount);
+    }
+  }
+
   let adSpend = 0;
   const adSpendByChannel = new Map<string, number>();
   for (const log of periodAdSpend) {
@@ -439,10 +510,11 @@ export async function getAnalyticsOverview(days = 30) {
     );
   }
 
-  const netRevenue = grossRevenue - discounts - coinRedemptionValue;
+  const netRevenue =
+    grossRevenue - discounts - coinRedemptionValue - partialRefunds;
   const netProfit = netRevenue - cogs - deliveryLoss - adSpend;
   const netMarginPct =
-    netRevenue > 0 ? Number(((netProfit / netRevenue) * 100).toFixed(2)) : 0;
+    grossRevenue > 0 ? Number(((netProfit / grossRevenue) * 100).toFixed(2)) : 0;
 
   const allChannels = new Set([
     ...utmRevenueMap.keys(),
@@ -461,6 +533,55 @@ export async function getAnalyticsOverview(days = 30) {
     };
   });
 
+  // 5. Daily time-series trend across the selected period (for day-by-day improvement graph)
+  const dailyTrendResult = await db.execute(sql`
+    WITH days AS (
+      SELECT generate_series(
+        ${sinceDateStr}::date,
+        ${untilDateStr}::date,
+        INTERVAL '1 day'
+      )::date AS day
+    )
+    SELECT
+      to_char(d.day, 'YYYY-MM-DD') AS date,
+      COUNT(e.id) FILTER (WHERE e.event_type = 'product_impression')::int AS impressions,
+      COUNT(e.id) FILTER (WHERE e.event_type = 'product_view')::int AS views,
+      COUNT(e.id) FILTER (WHERE e.event_type = 'wishlist_add')::int AS wishlists,
+      COUNT(e.id) FILTER (WHERE e.event_type = 'cart_add')::int AS cart_adds,
+      COUNT(e.id) FILTER (WHERE e.event_type = 'checkout_start')::int AS checkout_starts,
+      COUNT(e.id) FILTER (WHERE e.event_type = 'purchase')::int AS purchases,
+      COUNT(e.id) FILTER (WHERE e.customer_id IS NOT NULL)::int AS logged_in_events,
+      COUNT(e.id) FILTER (WHERE e.customer_id IS NULL)::int AS guest_events
+    FROM days d
+    LEFT JOIN analytics_events e ON e.created_at::date = d.day
+    GROUP BY d.day
+    ORDER BY d.day ASC
+  `);
+
+  const dailyTrend = (
+    dailyTrendResult.rows as Array<{
+      date: string;
+      impressions: number;
+      views: number;
+      wishlists: number;
+      cart_adds: number;
+      checkout_starts: number;
+      purchases: number;
+      logged_in_events: number;
+      guest_events: number;
+    }>
+  ).map((r) => ({
+    date: r.date,
+    impressions: Number(r.impressions),
+    views: Number(r.views),
+    wishlists: Number(r.wishlists),
+    cartAdds: Number(r.cart_adds),
+    checkoutStarts: Number(r.checkout_starts),
+    purchases: Number(r.purchases),
+    loggedInEvents: Number(r.logged_in_events),
+    guestEvents: Number(r.guest_events),
+  }));
+
   // Also return active product count for context
   const productCountRows = await db
     .select({ count: sql<number>`count(*)::int` })
@@ -474,6 +595,8 @@ export async function getAnalyticsOverview(days = 30) {
       grossRevenue: toNumericString(grossRevenue),
       discounts: toNumericString(discounts),
       coinRedemptionValue: toNumericString(coinRedemptionValue),
+      totalCoinsRedeemed,
+      partialRefunds: toNumericString(partialRefunds),
       netRevenue: toNumericString(netRevenue),
       cogs: toNumericString(cogs),
       deliveryLoss: toNumericString(deliveryLoss),
@@ -483,6 +606,7 @@ export async function getAnalyticsOverview(days = 30) {
     },
     funnel,
     attributedWindows,
+    dailyTrend,
     productFunnel,
     channelAttribution,
     totalProducts: productCountRows[0]?.count ?? 0,

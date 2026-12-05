@@ -113,21 +113,21 @@ export default function AdminSettingsPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-xl font-semibold tracking-tight text-zinc-950">
+        <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-foreground">
           Store Settings &amp; 2FA Security
         </h1>
-        <p className="text-sm text-zinc-500">
+        <p className="text-[13.5px] text-muted-foreground">
           Configure single-tenant checkout rules, return windows, loyalty coins, and optional TOTP 2FA.
         </p>
       </div>
 
       {message ? (
-        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs text-emerald-800">
+        <div className="rounded-2xl border border-emerald-500/25 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
           {message}
         </div>
       ) : null}
       {error ? (
-        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-700">
+        <div className="rounded-2xl border border-rose-500/25 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-700 dark:bg-rose-500/15 dark:text-rose-300">
           {error}
         </div>
       ) : null}
@@ -139,11 +139,11 @@ export default function AdminSettingsPage() {
           </CardHeader>
           <CardContent>
             {!settings ? (
-              <p className="text-xs text-zinc-500">Loading settings...</p>
+              <p className="text-xs text-muted-foreground">Loading settings...</p>
             ) : (
               <form onSubmit={saveSettings} className="grid gap-4 sm:grid-cols-2">
                 <div className="space-y-1">
-                  <label className="text-xs font-medium text-zinc-700">Store Name</label>
+                  <label className="text-xs font-medium text-muted-foreground">Store Name</label>
                   <Input
                     value={settings.storeName}
                     onChange={(e) =>
@@ -153,7 +153,7 @@ export default function AdminSettingsPage() {
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <div className="space-y-1">
-                    <label className="text-xs font-medium text-zinc-700">Currency</label>
+                    <label className="text-xs font-medium text-muted-foreground">Currency</label>
                     <Input
                       value={settings.currencyCode}
                       onChange={(e) =>
@@ -162,7 +162,7 @@ export default function AdminSettingsPage() {
                     />
                   </div>
                   <div className="space-y-1">
-                    <label className="text-xs font-medium text-zinc-700">Symbol</label>
+                    <label className="text-xs font-medium text-muted-foreground">Symbol</label>
                     <Input
                       value={settings.currencySymbol}
                       onChange={(e) =>
@@ -172,7 +172,7 @@ export default function AdminSettingsPage() {
                   </div>
                 </div>
                 <div className="space-y-1">
-                  <label className="text-xs font-medium text-zinc-700">
+                  <label className="text-xs font-medium text-muted-foreground">
                     Checkout Stock Reservation (Minutes)
                   </label>
                   <Input
@@ -188,7 +188,7 @@ export default function AdminSettingsPage() {
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-xs font-medium text-zinc-700">
+                  <label className="text-xs font-medium text-muted-foreground">
                     Return Window (Days)
                   </label>
                   <Input
@@ -204,7 +204,7 @@ export default function AdminSettingsPage() {
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-xs font-medium text-zinc-700">
+                  <label className="text-xs font-medium text-muted-foreground">
                     Coins Earned per Currency Unit
                   </label>
                   <Input
@@ -218,7 +218,7 @@ export default function AdminSettingsPage() {
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-xs font-medium text-zinc-700">
+                  <label className="text-xs font-medium text-muted-foreground">
                     Coin Redemption Value
                   </label>
                   <Input
@@ -231,7 +231,7 @@ export default function AdminSettingsPage() {
                     }
                   />
                 </div>
-                <label className="flex items-center gap-2 text-xs font-medium text-zinc-700">
+                <label className="flex items-center gap-2 text-xs font-medium text-foreground">
                   <input
                     type="checkbox"
                     checked={settings.requirePrepaidDeliveryFee}
@@ -244,7 +244,7 @@ export default function AdminSettingsPage() {
                   />
                   Require Prepaid Delivery Fee on COD
                 </label>
-                <label className="flex items-center gap-2 text-xs font-medium text-zinc-700">
+                <label className="flex items-center gap-2 text-xs font-medium text-foreground">
                   <input
                     type="checkbox"
                     checked={settings.refundsEnabled}
@@ -278,7 +278,7 @@ export default function AdminSettingsPage() {
               </Badge>
             </div>
           </CardHeader>
-          <CardContent className="space-y-3 text-xs text-zinc-600">
+          <CardContent className="space-y-3 text-xs text-muted-foreground">
             {totpEnabled ? (
               <>
                 <p>Your account requires a 6-digit TOTP authenticator code at sign-in.</p>
@@ -289,7 +289,7 @@ export default function AdminSettingsPage() {
             ) : totpSetup ? (
               <form onSubmit={confirmTotp} className="space-y-3">
                 <p>Add this Base32 secret to Google Authenticator / 1Password:</p>
-                <code className="block break-all rounded bg-zinc-100 p-2 font-mono text-[11px] text-zinc-900">
+                <code className="block break-all rounded-xl border border-border bg-secondary p-2.5 font-mono text-[11px] text-foreground">
                   {totpSetup.secret}
                 </code>
                 <Input

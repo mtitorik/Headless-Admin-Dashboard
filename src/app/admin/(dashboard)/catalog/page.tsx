@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { ImageUploader } from "@/components/admin/image-uploader";
+import { SegmentedTabs } from "@/components/admin/segmented-tabs";
 
 type Tab = "products" | "categories" | "brands" | "reviews" | "bulk";
 
@@ -119,6 +120,19 @@ function buildMatrix(
 
 export default function AdminCatalogPage() {
   const [tab, setTab] = React.useState<Tab>("products");
+
+  React.useEffect(() => {
+    const param = new URLSearchParams(window.location.search).get("tab");
+    if (
+      param === "products" ||
+      param === "categories" ||
+      param === "brands" ||
+      param === "reviews" ||
+      param === "bulk"
+    ) {
+      setTab(param);
+    }
+  }, []);
   const [error, setError] = React.useState<string | null>(null);
   const [notice, setNotice] = React.useState<string | null>(null);
 
@@ -207,42 +221,34 @@ export default function AdminCatalogPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-xl font-semibold tracking-tight text-zinc-950">
+        <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-foreground">
           Catalog, Dynamic Variants &amp; Bulk Import
         </h1>
-        <p className="text-sm text-zinc-500">
+        <p className="text-[13.5px] text-muted-foreground">
           Manage hierarchical categories, brands, products with dynamic option matrices, specs, reviews, and CSV/XLSX bulk operations.
         </p>
       </div>
 
-      <div className="flex flex-wrap gap-2 border-b border-zinc-200 pb-3">
-        {(
-          [
-            ["products", `Products (${products.length})`],
-            ["categories", `Categories (${categories.length})`],
-            ["brands", `Brands (${brands.length})`],
-            ["reviews", `Reviews (${reviews.length})`],
-            ["bulk", "Bulk Import / Export"],
-          ] as Array<[Tab, string]>
-        ).map(([key, label]) => (
-          <Button
-            key={key}
-            size="sm"
-            variant={tab === key ? "default" : "outline"}
-            onClick={() => setTab(key)}
-          >
-            {label}
-          </Button>
-        ))}
-      </div>
+      <SegmentedTabs
+        layoutId="catalog-tabs"
+        value={tab}
+        onChange={setTab}
+        items={[
+          { value: "products", label: "Products", count: products.length },
+          { value: "categories", label: "Categories", count: categories.length },
+          { value: "brands", label: "Brands", count: brands.length },
+          { value: "reviews", label: "Reviews", count: reviews.length },
+          { value: "bulk", label: "Bulk Import / Export" },
+        ]}
+      />
 
       {notice ? (
-        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs text-emerald-800">
+        <div className="rounded-2xl border border-emerald-500/25 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
           {notice}
         </div>
       ) : null}
       {error ? (
-        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-700">
+        <div className="rounded-2xl border border-rose-500/25 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-700 dark:bg-rose-500/15 dark:text-rose-300">
           {error}
         </div>
       ) : null}
@@ -376,9 +382,9 @@ export default function AdminCatalogPage() {
                   label="Upload Product Cover Image (Auto WebP)"
                 />
 
-                <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-3 space-y-3">
+                <div className="rounded-2xl border border-border bg-secondary/40 p-4 space-y-3">
                   <div className="flex items-center justify-between">
-                    <p className="text-xs font-semibold text-zinc-800">
+                    <p className="text-xs font-semibold text-foreground">
                       Dynamic Options &amp; Variant Matrix Generator
                     </p>
                     <div className="flex gap-2">
@@ -437,9 +443,9 @@ export default function AdminCatalogPage() {
                   ))}
 
                   {variantDrafts.length > 0 ? (
-                    <div className="overflow-x-auto rounded border border-zinc-200 bg-white">
+                    <div className="overflow-x-auto rounded-xl border border-border bg-card">
                       <table className="w-full text-left text-xs">
-                        <thead className="border-b bg-zinc-50 text-zinc-500">
+                        <thead className="border-b border-border bg-secondary/60 text-muted-foreground">
                           <tr>
                             <th className="px-3 py-2">Variant</th>
                             <th className="px-3 py-2">SKU</th>
@@ -448,7 +454,7 @@ export default function AdminCatalogPage() {
                             <th className="px-3 py-2">Initial Stock</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y">
+                        <tbody className="divide-y divide-border/70">
                           {variantDrafts.map((v, idx) => (
                             <tr key={idx}>
                               <td className="px-3 py-1.5 font-medium">
@@ -515,7 +521,7 @@ export default function AdminCatalogPage() {
 
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-zinc-700">
+                    <span className="text-xs font-semibold text-foreground">
                       Custom Specifications (e.g. Warranty, Fabric)
                     </span>
                     <Button
@@ -554,7 +560,7 @@ export default function AdminCatalogPage() {
                 </div>
 
                 <div className="flex items-center justify-between">
-                  <label className="flex items-center gap-2 text-xs text-zinc-700">
+                  <label className="flex items-center gap-2 text-xs text-muted-foreground">
                     <input
                       type="checkbox"
                       checked={prodForm.isPreorder}
@@ -578,21 +584,21 @@ export default function AdminCatalogPage() {
             </CardHeader>
             <CardContent className="space-y-3">
               {products.length === 0 ? (
-                <p className="text-xs text-zinc-500">
+                <p className="text-xs text-muted-foreground">
                   No products yet. Create a category first, then add products above or use Bulk Import.
                 </p>
               ) : (
                 products.map((p) => (
                   <div
                     key={p.id}
-                    className="rounded-lg border border-zinc-200 p-3 space-y-2"
+                    className="rounded-xl border border-border bg-secondary/20 p-3.5 space-y-2"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div>
-                        <span className="text-sm font-semibold text-zinc-950">
+                        <span className="text-sm font-semibold text-foreground">
                           {p.title}
                         </span>
-                        <span className="ml-2 text-xs text-zinc-500">/{p.slug}</span>
+                        <span className="ml-2 font-mono text-xs text-muted-foreground">/{p.slug}</span>
                         <div className="mt-1 flex flex-wrap gap-1.5">
                           <Badge variant="secondary">{p.categoryName}</Badge>
                           {p.brandName ? (
@@ -614,7 +620,7 @@ export default function AdminCatalogPage() {
                           }, "Product deleted.")
                         }
                       >
-                        <Trash2 className="h-4 w-4 text-zinc-500" />
+                        <Trash2 className="h-4 w-4 text-muted-foreground" />
                       </Button>
                     </div>
 
@@ -622,23 +628,23 @@ export default function AdminCatalogPage() {
                       {p.variants.map((v) => (
                         <div
                           key={v.id}
-                          className="flex flex-wrap items-center justify-between gap-2 rounded bg-zinc-50 px-3 py-1.5 text-xs"
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-secondary/60 px-3 py-1.5 text-xs"
                         >
                           <div className="flex items-center gap-2">
-                            <code className="font-mono text-zinc-900">{v.sku}</code>
-                            <span className="text-zinc-500">
+                            <code className="font-mono font-medium text-foreground">{v.sku}</code>
+                            <span className="text-muted-foreground">
                               {Object.entries(v.optionValuesJson)
                                 .map(([k, val]) => `${k}:${val}`)
                                 .join(" · ") || "Default"}
                             </span>
-                            <span className="font-medium text-zinc-800">
+                            <span className="font-medium tabular-nums text-foreground">
                               ৳{v.price} (Cost ৳{v.costPrice})
                             </span>
                           </div>
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-2 tabular-nums text-muted-foreground">
                             <span>
-                              Avail: <strong>{v.availableQty}</strong> · Res:{" "}
-                              <strong>{v.reservedQty}</strong>
+                              Avail: <strong className="text-foreground">{v.availableQty}</strong> · Res:{" "}
+                              <strong className="text-foreground">{v.reservedQty}</strong>
                             </span>
                             <Button
                               size="sm"
@@ -736,11 +742,11 @@ export default function AdminCatalogPage() {
               {categories.map((c) => (
                 <div
                   key={c.id}
-                  className="flex items-center justify-between rounded-lg border border-zinc-200 px-3 py-2 text-sm"
+                  className="flex items-center justify-between rounded-xl border border-border bg-secondary/40 px-3 py-2 text-sm"
                 >
                   <div>
-                    <span className="font-medium text-zinc-900">{c.name}</span>
-                    <span className="ml-2 text-xs text-zinc-500">/{c.slug}</span>
+                    <span className="font-medium text-foreground">{c.name}</span>
+                    <span className="ml-2 font-mono text-xs text-muted-foreground">/{c.slug}</span>
                   </div>
                   <Button
                     size="icon"
@@ -753,7 +759,7 @@ export default function AdminCatalogPage() {
                       }, "Category deleted.")
                     }
                   >
-                    <Trash2 className="h-4 w-4 text-zinc-500" />
+                    <Trash2 className="h-4 w-4 text-muted-foreground" />
                   </Button>
                 </div>
               ))}
@@ -812,11 +818,11 @@ export default function AdminCatalogPage() {
               {brands.map((b) => (
                 <div
                   key={b.id}
-                  className="flex items-center justify-between rounded-lg border border-zinc-200 px-3 py-2 text-sm"
+                  className="flex items-center justify-between rounded-xl border border-border bg-secondary/40 px-3 py-2 text-sm"
                 >
                   <div>
-                    <span className="font-medium text-zinc-900">{b.name}</span>
-                    <span className="ml-2 text-xs text-zinc-500">/{b.slug}</span>
+                    <span className="font-medium text-foreground">{b.name}</span>
+                    <span className="ml-2 font-mono text-xs text-muted-foreground">/{b.slug}</span>
                   </div>
                   <Button
                     size="icon"
@@ -829,7 +835,7 @@ export default function AdminCatalogPage() {
                       }, "Brand deleted.")
                     }
                   >
-                    <Trash2 className="h-4 w-4 text-zinc-500" />
+                    <Trash2 className="h-4 w-4 text-muted-foreground" />
                   </Button>
                 </div>
               ))}
@@ -845,16 +851,16 @@ export default function AdminCatalogPage() {
           </CardHeader>
           <CardContent className="space-y-2">
             {reviews.length === 0 ? (
-              <p className="text-xs text-zinc-500">No reviews submitted yet.</p>
+              <p className="text-xs text-muted-foreground">No reviews submitted yet.</p>
             ) : (
               reviews.map((r) => (
                 <div
                   key={r.id}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-zinc-200 p-3 text-xs"
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-secondary/40 p-3 text-xs"
                 >
                   <div className="space-y-1">
                     <div className="flex items-center gap-2">
-                      <span className="font-semibold text-zinc-900">
+                      <span className="font-semibold text-foreground">
                         {r.productTitle}
                       </span>
                       <Badge variant="secondary">{r.rating} / 5</Badge>
@@ -870,8 +876,8 @@ export default function AdminCatalogPage() {
                         {r.status}
                       </Badge>
                     </div>
-                    <p className="text-zinc-700">
-                      <strong>{r.reviewerName}:</strong> {r.comment}
+                    <p className="text-muted-foreground">
+                      <strong className="text-foreground">{r.reviewerName}:</strong> {r.comment}
                     </p>
                   </div>
                   <div className="flex gap-1.5">
@@ -917,7 +923,7 @@ export default function AdminCatalogPage() {
             <CardHeader>
               <CardTitle>Bulk Import (.csv / .xlsx)</CardTitle>
             </CardHeader>
-            <CardContent className="space-y-3 text-xs text-zinc-600">
+            <CardContent className="space-y-3 text-xs text-muted-foreground">
               <p>
                 Columns: <code>title</code>, <code>slug</code>,{" "}
                 <code>category_slug</code>, <code>brand_slug</code>,{" "}
@@ -925,7 +931,7 @@ export default function AdminCatalogPage() {
                 <code>stock</code>, <code>weight_grams</code>,{" "}
                 <code>options_json</code>.
               </p>
-              <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-zinc-200 bg-white px-4 py-2 text-xs font-medium text-zinc-800 hover:bg-zinc-50">
+              <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-border bg-secondary px-4 py-2 text-xs font-medium text-foreground hover:bg-accent">
                 <Upload className="h-4 w-4" />
                 Choose CSV or XLSX File
                 <input
@@ -954,7 +960,7 @@ export default function AdminCatalogPage() {
               </label>
 
               {importResult ? (
-                <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-3 space-y-1">
+                <div className="rounded-xl border border-border bg-secondary/60 p-3 space-y-1 text-foreground">
                   <p>
                     Total: <strong>{importResult.totalRows}</strong> · Imported:{" "}
                     <strong>{importResult.importedCount}</strong> · Updated:{" "}
@@ -962,7 +968,7 @@ export default function AdminCatalogPage() {
                     <strong>{importResult.errors.length}</strong>
                   </p>
                   {importResult.errors.map((err, i) => (
-                    <p key={i} className="text-red-600">
+                    <p key={i} className="text-rose-600 dark:text-rose-400">
                       Row {err.row}: {err.message}
                     </p>
                   ))}
@@ -975,7 +981,7 @@ export default function AdminCatalogPage() {
             <CardHeader>
               <CardTitle>Bulk Export Catalog</CardTitle>
             </CardHeader>
-            <CardContent className="space-y-3 text-xs text-zinc-600">
+            <CardContent className="space-y-3 text-xs text-muted-foreground">
               <p>
                 Download all products, variants, SKUs, prices, cost prices, and default warehouse stock levels.
               </p>

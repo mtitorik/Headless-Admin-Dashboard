@@ -73,24 +73,26 @@ export function ImageUploader({
           {uploading ? "Converting to WebP..." : label}
         </Button>
         {meta ? (
-          <span className="inline-flex items-center gap-1 text-xs text-emerald-700">
+          <span className="inline-flex items-center gap-1 text-xs text-emerald-700 dark:text-emerald-300">
             <CheckCircle2 className="h-3.5 w-3.5" />
             {meta}
           </span>
         ) : null}
       </div>
       {value ? (
-        <div className="flex items-center gap-3 rounded-lg border border-zinc-200 bg-zinc-50 p-2">
+        <div className="flex items-center gap-3 rounded-xl border border-border bg-secondary/50 p-2">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={value}
             alt="Preview"
-            className="h-12 w-20 rounded object-cover"
+            className="h-12 w-20 rounded-lg object-cover"
           />
-          <span className="truncate text-xs text-zinc-600">{value}</span>
+          <span className="truncate text-xs text-muted-foreground">{value}</span>
         </div>
       ) : null}
-      {error ? <p className="text-xs text-red-600">{error}</p> : null}
+      {error ? (
+        <p className="text-xs text-rose-600 dark:text-rose-400">{error}</p>
+      ) : null}
     </div>
   );
 }

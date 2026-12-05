@@ -8,7 +8,7 @@ export function Card({
   return (
     <div
       className={cn(
-        "rounded-xl border border-zinc-200 bg-white shadow-2xs",
+        "rounded-2xl border border-border bg-card text-card-foreground shadow-2xs dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04),0_1px_2px_rgba(0,0,0,0.35)]",
         className
       )}
       {...props}
@@ -22,7 +22,10 @@ export function CardHeader({
 }: React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div
-      className={cn("flex flex-col gap-1 border-b border-zinc-100 px-5 py-4", className)}
+      className={cn(
+        "flex flex-col gap-1 border-b border-border/80 px-5 py-4",
+        className
+      )}
       {...props}
     />
   );
@@ -34,7 +37,7 @@ export function CardTitle({
 }: React.HTMLAttributes<HTMLHeadingElement>) {
   return (
     <h3
-      className={cn("text-sm font-semibold text-zinc-950", className)}
+      className={cn("text-sm font-semibold text-foreground", className)}
       {...props}
     />
   );
@@ -55,17 +58,21 @@ export function Badge({
   variant?: "default" | "success" | "warning" | "danger" | "secondary";
 }) {
   const styles = {
-    default: "bg-zinc-900 text-white",
-    secondary: "bg-zinc-100 text-zinc-700",
-    success: "bg-emerald-50 text-emerald-700 border border-emerald-200",
-    warning: "bg-amber-50 text-amber-700 border border-amber-200",
-    danger: "bg-red-50 text-red-700 border border-red-200",
+    default: "bg-primary text-primary-foreground",
+    secondary:
+      "bg-secondary text-muted-foreground border border-border dark:bg-white/[0.06] dark:text-zinc-300 dark:border-white/10",
+    success:
+      "bg-emerald-500/10 text-emerald-700 border border-emerald-500/20 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-400/20",
+    warning:
+      "bg-amber-500/10 text-amber-700 border border-amber-500/20 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-400/20",
+    danger:
+      "bg-rose-500/10 text-rose-700 border border-rose-500/20 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-400/20",
   }[variant];
 
   return (
     <span
       className={cn(
-        "inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium",
+        "inline-flex items-center rounded-full px-2.5 py-0.5 text-[11.5px] font-medium",
         styles,
         className
       )}

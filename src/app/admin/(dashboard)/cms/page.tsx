@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { ImageUploader } from "@/components/admin/image-uploader";
+import { SegmentedTabs } from "@/components/admin/segmented-tabs";
 
 type Tab = "menus" | "slides" | "banners" | "pages" | "redirects";
 
@@ -139,35 +140,27 @@ export default function AdminCmsPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-xl font-semibold tracking-tight text-zinc-950">Typed CMS</h1>
-        <p className="text-sm text-zinc-500">
+        <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-foreground">Typed CMS</h1>
+        <p className="text-[13.5px] text-muted-foreground">
           Manage storefront navigation menus, scheduled hero slides, slot banners, static pages, and 301 SEO redirects.
         </p>
       </div>
 
-      <div className="flex flex-wrap gap-2 border-b border-zinc-200 pb-3">
-        {(
-          [
-            ["menus", `Menus (${menus.length})`],
-            ["slides", `Hero Slides (${slides.length})`],
-            ["banners", `Banners (${banners.length})`],
-            ["pages", `Static Pages (${pages.length})`],
-            ["redirects", `301 Redirects (${redirects.length})`],
-          ] as Array<[Tab, string]>
-        ).map(([key, label]) => (
-          <Button
-            key={key}
-            size="sm"
-            variant={tab === key ? "default" : "outline"}
-            onClick={() => setTab(key)}
-          >
-            {label}
-          </Button>
-        ))}
-      </div>
+      <SegmentedTabs
+        layoutId="cms-tabs"
+        value={tab}
+        onChange={setTab}
+        items={[
+          { value: "menus", label: "Menus", count: menus.length },
+          { value: "slides", label: "Hero Slides", count: slides.length },
+          { value: "banners", label: "Banners", count: banners.length },
+          { value: "pages", label: "Static Pages", count: pages.length },
+          { value: "redirects", label: "301 Redirects", count: redirects.length },
+        ]}
+      />
 
       {error ? (
-        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-700">
+        <div className="rounded-2xl border border-rose-500/25 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-700 dark:bg-rose-500/15 dark:text-rose-300">
           {error}
         </div>
       ) : null}
@@ -237,17 +230,17 @@ export default function AdminCmsPage() {
             </CardHeader>
             <CardContent className="space-y-2">
               {menus.length === 0 ? (
-                <p className="text-xs text-zinc-500">No menu items yet.</p>
+                <p className="text-xs text-muted-foreground">No menu items yet.</p>
               ) : (
                 menus.map((m) => (
                   <div
                     key={m.id}
-                    className="flex items-center justify-between rounded-lg border border-zinc-200 px-3 py-2 text-sm"
+                    className="flex items-center justify-between rounded-xl border border-border bg-secondary/40 px-3 py-2 text-sm"
                   >
                     <div className="flex items-center gap-2.5">
                       <Badge variant="secondary">{m.location}</Badge>
-                      <span className="font-medium text-zinc-900">{m.label}</span>
-                      <span className="text-xs text-zinc-500">{m.urlOrPath}</span>
+                      <span className="font-medium text-foreground">{m.label}</span>
+                      <span className="font-mono text-xs text-muted-foreground">{m.urlOrPath}</span>
                     </div>
                     <Button
                       size="icon"
@@ -260,7 +253,7 @@ export default function AdminCmsPage() {
                         })
                       }
                     >
-                      <Trash2 className="h-4 w-4 text-zinc-500" />
+                      <Trash2 className="h-4 w-4 text-muted-foreground" />
                     </Button>
                   </div>
                 ))
@@ -341,24 +334,24 @@ export default function AdminCmsPage() {
             </CardHeader>
             <CardContent className="space-y-3">
               {slides.length === 0 ? (
-                <p className="text-xs text-zinc-500">No hero slides yet.</p>
+                <p className="text-xs text-muted-foreground">No hero slides yet.</p>
               ) : (
                 slides.map((s) => (
                   <div
                     key={s.id}
-                    className="flex items-center justify-between gap-3 rounded-lg border border-zinc-200 p-3"
+                    className="flex items-center justify-between gap-3 rounded-xl border border-border bg-secondary/40 p-3"
                   >
                     <div className="flex items-center gap-3">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
                         src={s.desktopImageUrl}
                         alt={s.title}
-                        className="h-12 w-20 rounded object-cover"
+                        className="h-12 w-20 rounded-lg object-cover"
                       />
                       <div>
-                        <p className="text-sm font-medium text-zinc-900">{s.title}</p>
+                        <p className="text-sm font-medium text-foreground">{s.title}</p>
                         {s.subtitle ? (
-                          <p className="text-xs text-zinc-500">{s.subtitle}</p>
+                          <p className="text-xs text-muted-foreground">{s.subtitle}</p>
                         ) : null}
                       </div>
                     </div>
@@ -373,7 +366,7 @@ export default function AdminCmsPage() {
                         })
                       }
                     >
-                      <Trash2 className="h-4 w-4 text-zinc-500" />
+                      <Trash2 className="h-4 w-4 text-muted-foreground" />
                     </Button>
                   </div>
                 ))
@@ -444,23 +437,23 @@ export default function AdminCmsPage() {
             </CardHeader>
             <CardContent className="space-y-3">
               {banners.length === 0 ? (
-                <p className="text-xs text-zinc-500">No banners yet.</p>
+                <p className="text-xs text-muted-foreground">No banners yet.</p>
               ) : (
                 banners.map((b) => (
                   <div
                     key={b.id}
-                    className="flex items-center justify-between gap-3 rounded-lg border border-zinc-200 p-3"
+                    className="flex items-center justify-between gap-3 rounded-xl border border-border bg-secondary/40 p-3"
                   >
                     <div className="flex items-center gap-3">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
                         src={b.imageUrl}
                         alt={b.title}
-                        className="h-12 w-20 rounded object-cover"
+                        className="h-12 w-20 rounded-lg object-cover"
                       />
                       <div>
                         <Badge variant="secondary">{b.slotKey}</Badge>
-                        <p className="mt-1 text-sm font-medium text-zinc-900">{b.title}</p>
+                        <p className="mt-1 text-sm font-medium text-foreground">{b.title}</p>
                       </div>
                     </div>
                     <Button
@@ -474,7 +467,7 @@ export default function AdminCmsPage() {
                         })
                       }
                     >
-                      <Trash2 className="h-4 w-4 text-zinc-500" />
+                      <Trash2 className="h-4 w-4 text-muted-foreground" />
                     </Button>
                   </div>
                 ))
@@ -545,16 +538,16 @@ export default function AdminCmsPage() {
             </CardHeader>
             <CardContent className="space-y-2">
               {pages.length === 0 ? (
-                <p className="text-xs text-zinc-500">No static pages yet.</p>
+                <p className="text-xs text-muted-foreground">No static pages yet.</p>
               ) : (
                 pages.map((p) => (
                   <div
                     key={p.id}
-                    className="flex items-center justify-between rounded-lg border border-zinc-200 px-3 py-2 text-sm"
+                    className="flex items-center justify-between rounded-xl border border-border bg-secondary/40 px-3 py-2 text-sm"
                   >
                     <div>
-                      <span className="font-medium text-zinc-900">{p.title}</span>
-                      <span className="ml-2 text-xs text-zinc-500">/{p.slug}</span>
+                      <span className="font-medium text-foreground">{p.title}</span>
+                      <span className="ml-2 font-mono text-xs text-muted-foreground">/{p.slug}</span>
                     </div>
                     <div className="flex items-center gap-2">
                       <Badge variant={p.isPublished ? "success" : "secondary"}>
@@ -571,7 +564,7 @@ export default function AdminCmsPage() {
                           })
                         }
                       >
-                        <Trash2 className="h-4 w-4 text-zinc-500" />
+                        <Trash2 className="h-4 w-4 text-muted-foreground" />
                       </Button>
                     </div>
                   </div>
@@ -645,18 +638,18 @@ export default function AdminCmsPage() {
             </CardHeader>
             <CardContent className="space-y-2">
               {redirects.length === 0 ? (
-                <p className="text-xs text-zinc-500">No redirects configured.</p>
+                <p className="text-xs text-muted-foreground">No redirects configured.</p>
               ) : (
                 redirects.map((r) => (
                   <div
                     key={r.id}
-                    className="flex items-center justify-between rounded-lg border border-zinc-200 px-3 py-2 text-sm"
+                    className="flex items-center justify-between rounded-xl border border-border bg-secondary/40 px-3 py-2 text-sm"
                   >
                     <div className="flex items-center gap-2">
                       <Badge variant="secondary">{r.entityType}</Badge>
-                      <span className="text-zinc-500">{r.oldSlug}</span>
-                      <span>→</span>
-                      <span className="font-medium text-zinc-900">{r.newSlug}</span>
+                      <span className="font-mono text-xs text-muted-foreground">{r.oldSlug}</span>
+                      <span className="text-muted-foreground">→</span>
+                      <span className="font-mono text-xs font-medium text-foreground">{r.newSlug}</span>
                       <Badge variant="secondary">{r.httpStatus}</Badge>
                     </div>
                     <Button
@@ -670,7 +663,7 @@ export default function AdminCmsPage() {
                         })
                       }
                     >
-                      <Trash2 className="h-4 w-4 text-zinc-500" />
+                      <Trash2 className="h-4 w-4 text-muted-foreground" />
                     </Button>
                   </div>
                 ))

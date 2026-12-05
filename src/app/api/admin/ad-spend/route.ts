@@ -11,7 +11,12 @@ import {
 export async function GET(req: NextRequest) {
   try {
     await requireAdminApi(req, { resource: "analytics", action: "read" });
-    return ok(await listAdSpendLogs(90));
+    const daysParam = req.nextUrl.searchParams.get("days");
+    const days =
+      daysParam === "all"
+        ? 3650
+        : Math.min(Math.max(1, Number(daysParam ?? "90") || 90), 3650);
+    return ok(await listAdSpendLogs(days));
   } catch (err) {
     return handleApiError(err);
   }

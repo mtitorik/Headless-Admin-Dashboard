@@ -1,18 +1,30 @@
-import { desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db, withTransaction } from "@/db";
 import {
   courierShipments,
+  customers,
   inventoryLevels,
   orderItems,
   orders,
+  products,
+  productVariants,
   returnRequests,
+  shippingZones,
 } from "@/db/schema";
 import { AppError } from "@/lib/api-response";
 import { writeAuditLog } from "@/lib/audit";
+import { normalizePhone } from "@/lib/phone";
+import { getStoreSettings } from "@/modules/cms/cms.service";
 import {
   ensureInventoryLevel,
   getDefaultWarehouse,
 } from "@/modules/inventory/inventory.service";
+import {
+  mapOrderToReceiptData,
+  type EnrichedOrderForReceipt,
+  type OrderStatusReceiptData,
+  type ReceiptMode,
+} from "./receipt-mapper";
 
 export async function listAdminOrders(statusFilter?: string) {
   const allOrders = await db
@@ -43,6 +55,66 @@ export async function listAdminOrders(statusFilter?: string) {
   }));
 }
 
+async function enrichOrderForReceipt(
+  order: typeof orders.$inferSelect
+): Promise<EnrichedOrderForReceipt> {
+  const [items, shipments, returns, zoneRow, customerRow, childOrderRow] =
+    await Promise.all([
+      db
+        .select({
+          item: orderItems,
+          variantImage: productVariants.imageUrl,
+          productImage: products.ogImageUrl,
+        })
+        .from(orderItems)
+        .leftJoin(productVariants, eq(orderItems.variantId, productVariants.id))
+        .leftJoin(products, eq(productVariants.productId, products.id))
+        .where(eq(orderItems.orderId, order.id)),
+      db
+        .select()
+        .from(courierShipments)
+        .where(eq(courierShipments.orderId, order.id))
+        .orderBy(desc(courierShipments.bookedAt)),
+      db
+        .select()
+        .from(returnRequests)
+        .where(eq(returnRequests.orderId, order.id))
+        .orderBy(desc(returnRequests.createdAt)),
+      order.shippingZoneId
+        ? db
+            .select({ name: shippingZones.name })
+            .from(shippingZones)
+            .where(eq(shippingZones.id, order.shippingZoneId))
+            .limit(1)
+        : Promise.resolve([]),
+      order.customerId
+        ? db
+            .select({ email: customers.email })
+            .from(customers)
+            .where(eq(customers.id, order.customerId))
+            .limit(1)
+        : Promise.resolve([]),
+      db
+        .select({ orderNumber: orders.orderNumber })
+        .from(orders)
+        .where(eq(orders.parentOrderId, order.id))
+        .limit(1),
+    ]);
+
+  return {
+    ...order,
+    shippingZoneName: zoneRow[0]?.name ?? null,
+    customerEmail: customerRow[0]?.email ?? null,
+    linkedExchangeOrderNumber: childOrderRow[0]?.orderNumber ?? null,
+    items: items.map((row) => ({
+      ...row.item,
+      imageUrl: row.variantImage ?? row.productImage ?? null,
+    })),
+    shipments,
+    returns,
+  };
+}
+
 export async function getOrderDetailById(orderId: string) {
   const [order] = await db
     .select()
@@ -51,24 +123,53 @@ export async function getOrderDetailById(orderId: string) {
     .limit(1);
   if (!order) throw new AppError("Order not found", 404, "ORDER_NOT_FOUND");
 
-  const [items, shipments, returns] = await Promise.all([
-    db.select().from(orderItems).where(eq(orderItems.orderId, order.id)),
-    db
-      .select()
-      .from(courierShipments)
-      .where(eq(courierShipments.orderId, order.id)),
-    db
-      .select()
-      .from(returnRequests)
-      .where(eq(returnRequests.orderId, order.id)),
-  ]);
+  return enrichOrderForReceipt(order);
+}
 
-  return {
-    ...order,
-    items,
-    shipments,
-    returns,
-  };
+export async function getOrderReceiptById(
+  orderId: string,
+  mode: ReceiptMode
+): Promise<OrderStatusReceiptData> {
+  const [enriched, settings] = await Promise.all([
+    getOrderDetailById(orderId),
+    getStoreSettings(),
+  ]);
+  return mapOrderToReceiptData(enriched, settings, mode);
+}
+
+/**
+ * Customer / Guest order status lookup by order number + normalized phone.
+ * Strictly returns `mode="customer"` payload (no COGS or internal staff data).
+ */
+export async function getCustomerOrderReceipt(
+  orderNumber: string,
+  rawPhone: string
+): Promise<OrderStatusReceiptData> {
+  const phone = normalizePhone(rawPhone);
+  const [order] = await db
+    .select()
+    .from(orders)
+    .where(
+      and(
+        eq(orders.orderNumber, orderNumber.trim().toUpperCase()),
+        eq(orders.customerPhone, phone)
+      )
+    )
+    .limit(1);
+
+  if (!order) {
+    throw new AppError(
+      "Order not found for the given order number and phone",
+      404,
+      "ORDER_NOT_FOUND"
+    );
+  }
+
+  const [enriched, settings] = await Promise.all([
+    enrichOrderForReceipt(order),
+    getStoreSettings(),
+  ]);
+  return mapOrderToReceiptData(enriched, settings, "customer");
 }
 
 export async function updateAdminOrder(

@@ -6,7 +6,15 @@ import { getAnalyticsOverview } from "@/modules/analytics/analytics.service";
 export async function GET(req: NextRequest) {
   try {
     await requireAdminApi(req, { resource: "analytics", action: "read" });
-    const daysParam = Number(req.nextUrl.searchParams.get("days") ?? "30");
+    const sp = req.nextUrl.searchParams;
+    const startDate = sp.get("start_date") ?? undefined;
+    const endDate = sp.get("end_date") ?? undefined;
+
+    if (startDate && endDate) {
+      return ok(await getAnalyticsOverview({ startDate, endDate }));
+    }
+
+    const daysParam = Number(sp.get("days") ?? "30");
     const days = Number.isFinite(daysParam) ? daysParam : 30;
     return ok(await getAnalyticsOverview(days));
   } catch (err) {

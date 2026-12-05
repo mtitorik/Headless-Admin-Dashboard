@@ -4,50 +4,193 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
-  LayoutDashboard,
+  BarChart3,
   FileText,
+  FolderTree,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  Moon,
+  Package,
+  PanelLeftClose,
+  PanelLeftOpen,
+  RotateCcw,
+  Search,
   Settings,
   ShieldCheck,
-  LogOut,
-  Package,
   ShoppingCart,
-  BarChart3,
+  Star,
+  Sun,
   Wallet,
-  RotateCcw,
+  X,
 } from "lucide-react";
 import { adminFetch } from "@/lib/admin-client";
 import { cn } from "@/lib/utils";
-import { Badge } from "@/components/ui/card";
+import { CommandPalette } from "@/components/admin/command-palette";
 
 interface NavItem {
   href: string;
+  matchPath: string;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
-  upcoming?: boolean;
+  badgeKey?: "unbookedOrders" | "pendingReturns";
 }
 
-const NAV_ITEMS: NavItem[] = [
-  { href: "/admin", label: "Overview", icon: LayoutDashboard },
-  { href: "/admin/cms", label: "Typed CMS", icon: FileText },
-  { href: "/admin/catalog", label: "Catalog", icon: Package },
-  { href: "/admin/wallets", label: "Wallets", icon: Wallet },
-  { href: "/admin/orders", label: "Orders", icon: ShoppingCart },
-  { href: "/admin/returns", label: "Returns", icon: RotateCcw },
-  { href: "/admin/analytics", label: "Analytics", icon: BarChart3 },
-  { href: "/admin/settings", label: "Settings & 2FA", icon: Settings },
-  { href: "/admin/audit-logs", label: "Audit Logs", icon: ShieldCheck },
+interface NavGroup {
+  title: string;
+  items: NavItem[];
+}
+
+const NAV_GROUPS: NavGroup[] = [
+  {
+    title: "Workspace",
+    items: [
+      {
+        href: "/admin",
+        matchPath: "/admin",
+        label: "Overview",
+        icon: LayoutDashboard,
+      },
+      {
+        href: "/admin/orders",
+        matchPath: "/admin/orders",
+        label: "Orders",
+        icon: ShoppingCart,
+        badgeKey: "unbookedOrders",
+      },
+      {
+        href: "/admin/returns",
+        matchPath: "/admin/returns",
+        label: "Returns & Exchanges",
+        icon: RotateCcw,
+        badgeKey: "pendingReturns",
+      },
+    ],
+  },
+  {
+    title: "Merchandising",
+    items: [
+      {
+        href: "/admin/catalog?tab=products",
+        matchPath: "/admin/catalog",
+        label: "Products & Variants",
+        icon: Package,
+      },
+      {
+        href: "/admin/catalog?tab=categories",
+        matchPath: "/admin/catalog?tab=categories",
+        label: "Categories & Brands",
+        icon: FolderTree,
+      },
+      {
+        href: "/admin/catalog?tab=reviews",
+        matchPath: "/admin/catalog?tab=reviews",
+        label: "Reviews",
+        icon: Star,
+      },
+    ],
+  },
+  {
+    title: "Growth & Content",
+    items: [
+      {
+        href: "/admin/wallets",
+        matchPath: "/admin/wallets",
+        label: "Customers & Wallets",
+        icon: Wallet,
+      },
+      {
+        href: "/admin/cms",
+        matchPath: "/admin/cms",
+        label: "Storefront CMS",
+        icon: FileText,
+      },
+      {
+        href: "/admin/analytics",
+        matchPath: "/admin/analytics",
+        label: "Analytics & Profit",
+        icon: BarChart3,
+      },
+    ],
+  },
+  {
+    title: "System",
+    items: [
+      {
+        href: "/admin/settings",
+        matchPath: "/admin/settings",
+        label: "Store Settings",
+        icon: Settings,
+      },
+      {
+        href: "/admin/audit-logs",
+        matchPath: "/admin/audit-logs",
+        label: "Staff & Audit Log",
+        icon: ShieldCheck,
+      },
+    ],
+  },
 ];
+
+const PAGE_TITLES: Record<string, string> = {
+  "/admin": "Command Center",
+  "/admin/orders": "Orders & 1-Click Dispatch",
+  "/admin/returns": "Returns, Proof Review & Exchanges",
+  "/admin/catalog": "Catalog & Dynamic Variants",
+  "/admin/wallets": "Phone-Linked Wallets",
+  "/admin/cms": "Storefront Typed CMS",
+  "/admin/analytics": "Analytics & Net Profit",
+  "/admin/settings": "Store Settings & 2FA",
+  "/admin/audit-logs": "Staff & Audit Trail",
+};
 
 export function AdminShell({
   user,
+  storeName = "Headless Commerce",
+  liveCounts = { unbookedOrders: 0, pendingReturns: 0, activeStockLocks: 0 },
   children,
 }: {
   user: { name: string; email: string; roleName: string; totpEnabled: boolean };
+  storeName?: string;
+  liveCounts?: {
+    unbookedOrders: number;
+    pendingReturns: number;
+    activeStockLocks: number;
+  };
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
   const router = useRouter();
+
+  const [collapsed, setCollapsed] = React.useState(false);
+  const [mobileOpen, setMobileOpen] = React.useState(false);
+  const [darkMode, setDarkMode] = React.useState(false);
+  const [cmdOpen, setCmdOpen] = React.useState(false);
   const [loggingOut, setLoggingOut] = React.useState(false);
+
+  React.useEffect(() => {
+    const saved = window.localStorage.getItem("admin_theme_mode");
+    if (saved === "dark") setDarkMode(true);
+  }, []);
+
+  React.useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCmdOpen((prev) => !prev);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  function toggleDarkMode() {
+    setDarkMode((prev) => {
+      const next = !prev;
+      window.localStorage.setItem("admin_theme_mode", next ? "dark" : "light");
+      return next;
+    });
+  }
 
   async function handleLogout() {
     setLoggingOut(true);
@@ -60,85 +203,276 @@ export function AdminShell({
     }
   }
 
-  return (
-    <div className="flex min-h-screen bg-zinc-50">
-      <aside className="flex w-64 flex-col border-r border-zinc-200 bg-white">
-        <div className="flex h-14 items-center justify-between border-b border-zinc-100 px-5">
-          <Link href="/admin" className="text-sm font-semibold tracking-tight text-zinc-950">
-            Headless Engine
-          </Link>
-          <Badge variant="secondary">v1</Badge>
+  const pageTitle = PAGE_TITLES[pathname] ?? "Admin Workspace";
+
+  function renderSidebarContent(isMobile = false) {
+    const isCollapsed = collapsed && !isMobile;
+
+    return (
+      <div className="flex h-full flex-col">
+        {/* Brand Header */}
+        <div className="flex h-[60px] items-center justify-between border-b border-border px-4">
+          {!isCollapsed ? (
+            <Link
+              href="/admin"
+              onClick={() => setMobileOpen(false)}
+              className="flex min-w-0 items-center gap-2"
+            >
+              <div className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary text-xs font-bold text-primary-foreground">
+                {storeName.slice(0, 1).toUpperCase()}
+              </div>
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold tracking-tight text-foreground">
+                  {storeName}
+                </p>
+                <p className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+                  Single-Tenant
+                </p>
+              </div>
+            </Link>
+          ) : (
+            <Link
+              href="/admin"
+              className="mx-auto flex size-8 items-center justify-center rounded-lg bg-primary text-xs font-bold text-primary-foreground"
+            >
+              {storeName.slice(0, 1).toUpperCase()}
+            </Link>
+          )}
+
+          {isMobile ? (
+            <button
+              type="button"
+              onClick={() => setMobileOpen(false)}
+              className="rounded-lg p-1.5 text-muted-foreground hover:bg-secondary hover:text-foreground cursor-pointer"
+            >
+              <X className="size-4" />
+            </button>
+          ) : !isCollapsed ? (
+            <button
+              type="button"
+              onClick={() => setCollapsed(true)}
+              title="Collapse sidebar"
+              className="rounded-lg p-1.5 text-muted-foreground hover:bg-secondary hover:text-foreground cursor-pointer"
+            >
+              <PanelLeftClose className="size-4" />
+            </button>
+          ) : null}
         </div>
 
-        <nav className="flex-1 space-y-1 p-3">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active =
-              item.href === "/admin"
-                ? pathname === "/admin"
-                : pathname.startsWith(item.href);
+        {/* Grouped Navigation */}
+        <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
+          {NAV_GROUPS.map((group) => (
+            <div key={group.title} className="space-y-1">
+              {!isCollapsed ? (
+                <p className="px-2.5 pb-1 text-[10.5px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  {group.title}
+                </p>
+              ) : null}
+              {group.items.map((item) => {
+                const Icon = item.icon;
+                const active =
+                  item.matchPath === "/admin"
+                    ? pathname === "/admin"
+                    : pathname === item.matchPath;
+                const badgeVal = item.badgeKey ? liveCounts[item.badgeKey] : 0;
 
-            if (item.upcoming) {
-              return (
-                <div
-                  key={item.href}
-                  className="flex items-center justify-between rounded-lg px-3 py-2 text-sm text-zinc-400"
-                >
-                  <span className="flex items-center gap-2.5">
-                    <Icon className="h-4 w-4" />
-                    {item.label}
-                  </span>
-                  <span className="text-[10px] uppercase tracking-wider">Soon</span>
-                </div>
-              );
-            }
-
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={cn(
-                  "flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition",
-                  active
-                    ? "bg-zinc-900 text-white"
-                    : "text-zinc-700 hover:bg-zinc-100 hover:text-zinc-950"
-                )}
-              >
-                <Icon className="h-4 w-4" />
-                {item.label}
-              </Link>
-            );
-          })}
+                return (
+                  <Link
+                    key={item.label}
+                    href={item.href}
+                    title={isCollapsed ? item.label : undefined}
+                    onClick={() => setMobileOpen(false)}
+                    className={cn(
+                      "flex items-center justify-between rounded-xl px-2.5 py-2 text-[13px] font-medium transition-colors",
+                      active
+                        ? "bg-primary text-primary-foreground shadow-2xs dark:bg-white/[0.09] dark:text-foreground dark:ring-1 dark:ring-white/[0.12] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
+                        : "text-muted-foreground hover:bg-secondary hover:text-foreground dark:hover:bg-white/[0.04]",
+                      isCollapsed && "justify-center px-0"
+                    )}
+                  >
+                    <span className="flex items-center gap-2.5 truncate">
+                      <Icon className="size-4 shrink-0" />
+                      {!isCollapsed ? (
+                        <span className="truncate">{item.label}</span>
+                      ) : null}
+                    </span>
+                    {!isCollapsed && badgeVal > 0 ? (
+                      <span
+                        className={cn(
+                          "rounded-full px-1.5 py-0.5 text-[10.5px] font-semibold tabular-nums",
+                          active
+                            ? "bg-primary-foreground/20 text-primary-foreground dark:bg-amber-400/20 dark:text-amber-300"
+                            : "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                        )}
+                      >
+                        {badgeVal}
+                      </span>
+                    ) : null}
+                  </Link>
+                );
+              })}
+            </div>
+          ))}
         </nav>
 
-        <div className="border-t border-zinc-100 p-3">
-          <div className="mb-2 rounded-lg bg-zinc-50 px-3 py-2">
-            <p className="truncate text-xs font-semibold text-zinc-900">{user.name}</p>
-            <p className="truncate text-[11px] text-zinc-500">{user.email}</p>
-            <div className="mt-1.5 flex items-center gap-1.5">
-              <Badge variant="secondary" className="text-[10px]">
-                {user.roleName}
-              </Badge>
-              {user.totpEnabled ? (
-                <Badge variant="success" className="text-[10px]">
-                  2FA On
-                </Badge>
-              ) : null}
+        {/* Bottom Theme Toggle & Profile */}
+        <div className="space-y-2 border-t border-border p-3">
+          {isCollapsed ? (
+            <button
+              type="button"
+              onClick={() => setCollapsed(false)}
+              title="Expand sidebar"
+              className="mx-auto flex size-9 items-center justify-center rounded-xl text-muted-foreground hover:bg-secondary hover:text-foreground cursor-pointer"
+            >
+              <PanelLeftOpen className="size-4" />
+            </button>
+          ) : null}
+
+          <button
+            type="button"
+            onClick={toggleDarkMode}
+            className={cn(
+              "flex w-full items-center gap-2 rounded-xl border border-border bg-secondary/60 px-3 py-2 text-xs font-medium text-foreground transition-colors hover:bg-secondary cursor-pointer",
+              isCollapsed && "justify-center px-0"
+            )}
+          >
+            {darkMode ? (
+              <Sun className="size-3.5 text-amber-400" />
+            ) : (
+              <Moon className="size-3.5 text-muted-foreground" />
+            )}
+            {!isCollapsed ? (
+              <span>{darkMode ? "Light Mode" : "Dark Mode"}</span>
+            ) : null}
+          </button>
+
+          {!isCollapsed ? (
+            <div className="rounded-xl border border-border bg-secondary/40 px-3 py-2">
+              <p className="truncate text-xs font-semibold text-foreground">
+                {user.name}
+              </p>
+              <p className="truncate text-[11px] text-muted-foreground">
+                {user.email}
+              </p>
+              <div className="mt-1.5 flex items-center gap-1.5">
+                <span className="rounded-full bg-secondary px-2 py-0.5 text-[10px] font-medium text-foreground">
+                  {user.roleName}
+                </span>
+                {user.totpEnabled ? (
+                  <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+                    2FA On
+                  </span>
+                ) : null}
+              </div>
             </div>
-          </div>
+          ) : null}
+
           <button
             type="button"
             disabled={loggingOut}
             onClick={handleLogout}
-            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-zinc-600 transition hover:bg-red-50 hover:text-red-700 cursor-pointer"
+            title="Sign out"
+            className={cn(
+              "flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-rose-500/10 hover:text-rose-600 cursor-pointer",
+              isCollapsed && "justify-center px-0"
+            )}
           >
-            <LogOut className="h-3.5 w-3.5" />
-            {loggingOut ? "Signing out..." : "Sign out"}
+            <LogOut className="size-3.5" />
+            {!isCollapsed ? (
+              <span>{loggingOut ? "Signing out..." : "Sign out"}</span>
+            ) : null}
           </button>
         </div>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={cn(
+        "admin-theme admin-canvas flex min-h-screen",
+        darkMode && "admin-dark"
+      )}
+    >
+      {/* Desktop Sidebar */}
+      <aside
+        className={cn(
+          "hidden shrink-0 border-r border-border bg-card transition-[width] duration-200 lg:block",
+          collapsed ? "w-[68px]" : "w-[248px]"
+        )}
+      >
+        <div className="sticky top-0 h-screen">{renderSidebarContent(false)}</div>
       </aside>
 
-      <main className="flex-1 overflow-y-auto p-6 lg:p-8">{children}</main>
+      {/* Mobile Slide-Over Sidebar */}
+      {mobileOpen ? (
+        <div className="fixed inset-0 z-50 flex lg:hidden">
+          <div
+            onClick={() => setMobileOpen(false)}
+            className="fixed inset-0 bg-zinc-950/40 backdrop-blur-[2px]"
+          />
+          <aside className="relative z-10 h-full w-[264px] border-r border-border bg-card shadow-2xl">
+            {renderSidebarContent(true)}
+          </aside>
+        </div>
+      ) : null}
+
+      {/* Main Column */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* Sticky Frosted Top Utility Bar (60px) */}
+        <header className="admin-glass sticky top-0 z-30 flex h-[60px] items-center justify-between gap-3 border-b border-border px-4 lg:px-8">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setMobileOpen(true)}
+              className="rounded-lg p-1.5 text-muted-foreground hover:bg-secondary hover:text-foreground lg:hidden cursor-pointer"
+              aria-label="Open menu"
+            >
+              <Menu className="size-5" />
+            </button>
+            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+              <span className="hidden sm:inline">Admin</span>
+              <span className="hidden sm:inline">/</span>
+              <span className="text-sm font-semibold tracking-tight text-foreground">
+                {pageTitle}
+              </span>
+            </div>
+          </div>
+
+          {/* Center Cmd+K Search Trigger Pill */}
+          <button
+            type="button"
+            onClick={() => setCmdOpen(true)}
+            className="hidden max-w-md flex-1 items-center justify-between gap-3 rounded-full border border-border bg-card/80 px-3.5 py-1.5 text-xs text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground md:flex cursor-pointer"
+          >
+            <span className="flex items-center gap-2 truncate">
+              <Search className="size-3.5 shrink-0" />
+              <span className="truncate">
+                Search order #, phone, SKU, or customer...
+              </span>
+            </span>
+            <kbd className="rounded-md border border-border bg-secondary px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+              ⌘K
+            </kbd>
+          </button>
+
+          {/* Right Quick Actions (Mobile Search) */}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setCmdOpen(true)}
+              className="rounded-full border border-border bg-card p-2 text-muted-foreground hover:text-foreground md:hidden cursor-pointer"
+              aria-label="Search"
+            >
+              <Search className="size-4" />
+            </button>
+          </div>
+        </header>
+
+        <main className="flex-1 p-5 lg:p-8">{children}</main>
+      </div>
+
+      <CommandPalette open={cmdOpen} onClose={() => setCmdOpen(false)} />
     </div>
   );
 }
