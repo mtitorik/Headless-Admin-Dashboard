@@ -3,24 +3,48 @@
 import * as React from "react";
 import Link from "next/link";
 import {
-  AlertCircle,
   ArrowRight,
-  Lock,
+  CheckCircle2,
+  Eye,
+  RefreshCw,
   ShoppingBag,
   TrendingUp,
+  Truck,
 } from "lucide-react";
 import { adminFetch } from "@/lib/admin-client";
 import { KpiBentoCard } from "@/components/admin/kpi-bento-card";
 import { SegmentedTabs } from "@/components/admin/segmented-tabs";
 import { StatusBadge } from "@/components/admin/status-badge";
 
+interface AttentionItem {
+  id: string;
+  severity: "critical" | "high" | "medium";
+  title: string;
+  detail: string;
+  count: number;
+  actionLabel: string;
+  href: string;
+}
+
+interface DailyTrendPoint {
+  date: string;
+  impressions: number;
+  views: number;
+  wishlists: number;
+  cartAdds: number;
+  checkoutStarts: number;
+  purchases: number;
+}
+
 interface CommandCenterPayload {
+  generatedAt?: string;
   store: {
     storeName: string;
     currencyCode: string;
     currencySymbol: string;
     stockReservationMinutes: number;
   };
+  attentionItems?: AttentionItem[];
   analytics: {
     periodDays: number;
     profitability: {
@@ -44,6 +68,7 @@ interface CommandCenterPayload {
       stepConversionPct: number;
       dropOffPct: number;
     }>;
+    dailyTrend?: DailyTrendPoint[];
     topProducts?: Array<{
       productId: string;
       productTitle: string;
@@ -64,6 +89,8 @@ interface CommandCenterPayload {
     unbookedOrders: number;
     pendingRto: number;
     pendingReturns: number;
+    pendingReviews?: number;
+    outOfStockVariants?: number;
     lowStockVariants: number;
     actionRequiredTotal: number;
   };
@@ -74,57 +101,183 @@ interface CommandCenterPayload {
   };
 }
 
+function formatCompactMoney(val: number, sym: string): string {
+  const abs = Math.abs(val);
+  const sign = val < 0 ? "-" : "";
+  if (abs >= 1_000_000) return `${sign}${sym}${(abs / 1_000_000).toFixed(1)}M`;
+  if (abs >= 1_000) return `${sign}${sym}${(abs / 1_000).toFixed(1)}k`;
+  return `${sign}${sym}${Math.round(abs)}`;
+}
+
+const STAGE_SHORT_LABELS: Record<string, string> = {
+  product_impression: "Impr.",
+  product_view: "Views",
+  wishlist_add: "Wishlist",
+  cart_add: "Cart",
+  checkout_start: "Checkout",
+  purchase: "Purchase",
+};
+
 export default function AdminCommandCenterPage() {
   const [days, setDays] = React.useState<"1" | "7" | "30" | "90">("30");
+  const [funnelView, setFunnelView] = React.useState<"trend" | "funnel">("trend");
   const [funnelAudience, setFunnelAudience] = React.useState<
     "all" | "logged_in" | "guest"
   >("all");
-  const [data, setData] = React.useState<CommandCenterPayload | null>(null);
-  const [loading, setLoading] = React.useState(true);
-  const [error, setError] = React.useState<string | null>(null);
+  const [hoveredBarIdx, setHoveredBarIdx] = React.useState<number | null>(null);
+  const [hoveredFunnelIdx, setHoveredFunnelIdx] = React.useState<number | null>(
+    null
+  );
+  const [hoveredTrendIdx, setHoveredTrendIdx] = React.useState<number | null>(
+    null
+  );
+
+  // Measure chart containers so SVGs fill 100% edge-to-edge with zero side gaps
+  const profitWrapRef = React.useRef<HTMLDivElement | null>(null);
+  const funnelWrapRef = React.useRef<HTMLDivElement | null>(null);
+  const [profitW, setProfitW] = React.useState(760);
+  const [funnelW, setFunnelW] = React.useState(640);
 
   React.useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setError(null);
-    adminFetch<CommandCenterPayload>(`/api/admin/command-center?days=${days}`)
-      .then((res) => {
-        if (active) setData(res);
-      })
-      .catch((err) => {
-        if (active) {
+    const observers: ResizeObserver[] = [];
+    if (profitWrapRef.current) {
+      const ro = new ResizeObserver((entries) => {
+        const w = Math.floor(entries[0]?.contentRect.width ?? 760);
+        if (w > 240) setProfitW(w);
+      });
+      ro.observe(profitWrapRef.current);
+      observers.push(ro);
+    }
+    if (funnelWrapRef.current) {
+      const ro = new ResizeObserver((entries) => {
+        const w = Math.floor(entries[0]?.contentRect.width ?? 640);
+        if (w > 240) setFunnelW(w);
+      });
+      ro.observe(funnelWrapRef.current);
+      observers.push(ro);
+    }
+    return () => observers.forEach((ro) => ro.disconnect());
+  }, []);
+
+  const [data, setData] = React.useState<CommandCenterPayload | null>(null);
+  const [loading, setLoading] = React.useState(true);
+  const [refreshing, setRefreshing] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  const [lastUpdated, setLastUpdated] = React.useState<Date | null>(null);
+
+  const fetchData = React.useCallback(
+    async (silent = false) => {
+      if (!silent) setLoading(true);
+      else setRefreshing(true);
+      setError(null);
+      try {
+        const res = await adminFetch<CommandCenterPayload>(
+          `/api/admin/command-center?days=${days}`
+        );
+        setData(res);
+        setLastUpdated(new Date());
+      } catch (err) {
+        if (!silent) {
           setError(
-            err instanceof Error ? err.message : "Failed to load command center"
+            err instanceof Error ? err.message : "Failed to load overview"
           );
         }
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [days]
+  );
+
+  React.useEffect(() => {
+    void fetchData(false);
+  }, [fetchData]);
+
+  React.useEffect(() => {
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void fetchData(true);
+      }
+    }, 30_000);
+
+    function onFocus() {
+      void fetchData(true);
+    }
+    window.addEventListener("focus", onFocus);
     return () => {
-      active = false;
+      window.clearInterval(interval);
+      window.removeEventListener("focus", onFocus);
     };
-  }, [days]);
+  }, [fetchData]);
 
   const sym = data?.store.currencySymbol ?? "৳";
   const p = data?.analytics.profitability;
-  const ops = data?.operations;
   const health = data?.health;
+  const attentionItems = data?.attentionItems ?? [];
+  const dailyTrend = data?.analytics.dailyTrend ?? [];
 
-  const revenueNum = Number(p?.netRevenue ?? 0);
+  const grossSalesNum = Number(p?.grossRevenue ?? 0);
   const cogsNum = Number(p?.cogs ?? 0);
   const delLossNum = Number(p?.deliveryLoss ?? 0);
   const adSpendNum = Number(p?.adSpend ?? 0);
+  const discountsNum =
+    Number(p?.discounts ?? 0) + Number(p?.coinRedemptionValue ?? 0);
   const netProfitNum = Number(p?.netProfit ?? 0);
-  const chartMax = Math.max(
-    1,
-    revenueNum,
-    cogsNum,
-    delLossNum,
-    adSpendNum,
-    Math.abs(netProfitNum)
-  );
 
+  const profitBars = [
+    {
+      label: "Total Sales",
+      short: "Sales",
+      val: grossSalesNum,
+      display: `${sym}${grossSalesNum.toLocaleString("en-US", { maximumFractionDigits: 0 })}`,
+      color: "#18181b",
+      darkColor: "#f3f4f6",
+    },
+    {
+      label: "Product Cost",
+      short: "Product",
+      val: cogsNum,
+      display: `-${sym}${cogsNum.toLocaleString("en-US", { maximumFractionDigits: 0 })}`,
+      color: "#64748b",
+      darkColor: "#94a3b8",
+    },
+    {
+      label: "Marketing & Ads",
+      short: "Ads",
+      val: adSpendNum,
+      display: `-${sym}${adSpendNum.toLocaleString("en-US", { maximumFractionDigits: 0 })}`,
+      color: "#0284c7",
+      darkColor: "#38bdf8",
+    },
+    {
+      label: "Shipping Loss",
+      short: "Shipping",
+      val: delLossNum,
+      display: `-${sym}${delLossNum.toLocaleString("en-US", { maximumFractionDigits: 0 })}`,
+      color: "#d97706",
+      darkColor: "#fbbf24",
+    },
+    {
+      label: "Discounts & Coins",
+      short: "Discounts",
+      val: discountsNum,
+      display: `-${sym}${discountsNum.toLocaleString("en-US", { maximumFractionDigits: 0 })}`,
+      color: "#7c3aed",
+      darkColor: "#a78bfa",
+    },
+    {
+      label: "Net Profit",
+      short: "Net Profit",
+      val: Math.abs(netProfitNum),
+      display: `${netProfitNum < 0 ? "-" : ""}${sym}${Math.abs(netProfitNum).toLocaleString("en-US", { maximumFractionDigits: 0 })}`,
+      color: netProfitNum >= 0 ? "#059669" : "#e11d48",
+      darkColor: netProfitNum >= 0 ? "#34d399" : "#fb7185",
+    },
+  ];
+  const profitChartMax = Math.max(1, ...profitBars.map((b) => b.val));
+
+  // Funnel counts & dynamic conversion per selected audience
   const funnelRawCounts = (data?.analytics.funnel ?? []).map((step) => ({
     stage: step.stage,
     count:
@@ -148,10 +301,59 @@ export default function AdminCommandCenterPage() {
   });
   const maxFunnel = Math.max(1, ...funnelValues.map((f) => f.count));
 
+  // Daily trend chart geometry
+  const maxTrendViews = Math.max(1, ...dailyTrend.map((d) => d.views));
+
+  // Fixed Zone 1 View & Conversion KPI numbers
+  const viewStep = data?.analytics.funnel.find((s) => s.stage === "product_view");
+  const impStep = data?.analytics.funnel.find(
+    (s) => s.stage === "product_impression"
+  );
+  const purchaseStep = data?.analytics.funnel.find((s) => s.stage === "purchase");
+  const totalViews = viewStep?.totalCount ?? 0;
+  const viewToPurchasePct =
+    totalViews > 0
+      ? Number((((purchaseStep?.totalCount ?? 0) / totalViews) * 100).toFixed(1))
+      : 0;
+
+  // Top performers
+  const prods = data?.analytics.topProducts ?? [];
+  const mostSold = [...prods].sort((a, b) => b.unitsSold - a.unitsSold)[0];
+  const highestProfit = [...prods].sort((a, b) => b.profit - a.profit)[0];
+  const topCat = [...(data?.analytics.topCategories ?? [])].sort(
+    (a, b) => b.revenue - a.revenue
+  )[0];
+
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {/* Top Control Strip */}
-      <div className="flex flex-wrap items-center justify-end gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-1">
+            <span className="size-1.5 rounded-full bg-emerald-500" />
+            <span className="font-medium text-foreground">Live</span>
+            {lastUpdated ? (
+              <span className="tabular-nums text-muted-foreground">
+                ·{" "}
+                {lastUpdated.toLocaleTimeString([], {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })}
+              </span>
+            ) : null}
+          </span>
+          <button
+            type="button"
+            onClick={() => void fetchData(true)}
+            disabled={refreshing}
+            title="Refresh now"
+            className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-border bg-card px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:opacity-50"
+          >
+            <RefreshCw className={`size-3 ${refreshing ? "animate-spin" : ""}`} />
+            <span className="hidden sm:inline">Refresh</span>
+          </button>
+        </div>
+
         <SegmentedTabs
           layoutId="command-center-range"
           value={days}
@@ -166,17 +368,32 @@ export default function AdminCommandCenterPage() {
       </div>
 
       {error ? (
-        <div className="rounded-2xl border border-rose-500/25 bg-rose-500/10 px-4 py-3 text-xs text-rose-700 dark:bg-rose-500/15 dark:text-rose-300">
+        <div className="rounded-xl border border-rose-500/25 bg-rose-500/10 px-4 py-3 text-xs text-rose-700 dark:bg-rose-500/15 dark:text-rose-300">
           {error}
         </div>
       ) : null}
 
-      {/* Row 1: 4 Primary KPI Bento Cards */}
+      {/* ===================================================================== */}
+      {/* ZONE 1: FIXED KPI ANCHORS (Muscle Memory — Never Reorder)             */}
+      {/* ===================================================================== */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <KpiBentoCard
+          icon={ShoppingBag}
+          label="Total Sales"
+          value={loading ? "—" : `${sym}${p?.grossRevenue ?? "0.00"}`}
+          delta={p ? `${p.orderCount} orders` : undefined}
+          deltaTone="neutral"
+          subtext={
+            p
+              ? `Net ${sym}${p.netRevenue} · ${p.rtoCount} RTO`
+              : "Product sales excluding cancelled/RTO"
+          }
+        />
+
         <KpiBentoCard
           highlight
           icon={TrendingUp}
-          label="True Net Profit"
+          label="Net Profit"
           value={loading ? "—" : `${sym}${p?.netProfit ?? "0.00"}`}
           delta={p ? `${p.netMarginPct}% margin` : undefined}
           deltaTone={netProfitNum >= 0 ? "positive" : "negative"}
@@ -188,55 +405,147 @@ export default function AdminCommandCenterPage() {
         />
 
         <KpiBentoCard
-          icon={ShoppingBag}
-          label="Net Revenue & Orders"
-          value={loading ? "—" : `${sym}${p?.netRevenue ?? "0.00"}`}
-          delta={p ? `${p.orderCount} orders` : undefined}
-          deltaTone="neutral"
-          subtext={
-            p
-              ? `Gross ${sym}${p.grossRevenue} · ${p.rtoCount} RTO`
-              : "Confirmed & delivered order volume"
-          }
+          icon={Eye}
+          label="Product Views & Conv."
+          value={loading ? "—" : totalViews.toLocaleString()}
+          delta={loading ? undefined : `${viewToPurchasePct}% conv`}
+          deltaTone={viewToPurchasePct >= 3 ? "positive" : "neutral"}
+          subtext={`${(impStep?.totalCount ?? 0).toLocaleString()} impressions · ${purchaseStep?.totalCount ?? 0} purchases`}
         />
 
         <KpiBentoCard
-          icon={Lock}
-          label="Active Stock Locks"
-          value={loading ? "—" : (ops?.activeStockLocks ?? 0)}
-          delta={
-            data ? `${data.store.stockReservationMinutes}m timer` : undefined
-          }
+          icon={Truck}
+          label="Delivery & Repeat"
+          value={loading ? "—" : `${health?.deliverySuccessPct ?? 100}%`}
+          delta={loading ? undefined : `${health?.repeatBuyerPct ?? 0}% repeat`}
           deltaTone={
-            (ops?.activeStockLocks ?? 0) > 0 ? "warning" : "neutral"
+            (health?.rtoRatePct ?? 0) > 15 ? "warning" : "positive"
           }
-          subtext="Items currently held in checkout reservations"
-        />
-
-        <KpiBentoCard
-          icon={AlertCircle}
-          label="Action Required"
-          value={loading ? "—" : (ops?.actionRequiredTotal ?? 0)}
-          delta={
-            (ops?.actionRequiredTotal ?? 0) > 0 ? "Needs review" : "All clear"
-          }
-          deltaTone={
-            (ops?.actionRequiredTotal ?? 0) > 0 ? "warning" : "positive"
-          }
-          subtext={`${ops?.unbookedOrders ?? 0} unbooked · ${ops?.pendingRto ?? 0} RTO · ${ops?.pendingReturns ?? 0} returns`}
+          subtext={`RTO rate ${health?.rtoRatePct ?? 0}% · ${data?.operations.activeStockLocks ?? 0} active locks`}
         />
       </div>
 
-      {/* Row 2: 12-Col Split (8 Cols Financial Breakdown + 4 Cols Fulfillment Health) */}
+      {/* ===================================================================== */}
+      {/* ZONE 2: ACTION QUEUE (Matches Top Performers card aesthetic)          */}
+      {/* ===================================================================== */}
+      {!loading ? (
+        attentionItems.length > 0 ? (
+          <section className="rounded-xl border border-border bg-card p-5 shadow-2xs dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04),0_1px_2px_rgba(0,0,0,0.35)]">
+            <div className="mb-3.5 flex items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-semibold text-foreground">
+                  Action Queue
+                </h2>
+                <p className="text-xs text-muted-foreground">
+                  Pending operational tasks requiring your attention
+                </p>
+              </div>
+              <span className="font-mono text-xs font-medium tabular-nums text-muted-foreground">
+                {attentionItems.length} active
+              </span>
+            </div>
+
+            <div
+              className={`grid gap-2.5 text-xs ${
+                attentionItems.length === 1
+                  ? "grid-cols-1"
+                  : attentionItems.length === 2
+                    ? "sm:grid-cols-2"
+                    : attentionItems.length === 3
+                      ? "sm:grid-cols-3"
+                      : "sm:grid-cols-2 xl:grid-cols-4"
+              }`}
+            >
+              {attentionItems.map((item) => {
+                const categoryLabel =
+                  item.id === "out_of_stock"
+                    ? "OUT OF STOCK"
+                    : item.id === "negative_profit"
+                      ? "PROFIT ALERT"
+                      : item.id === "unbooked_orders"
+                        ? "DISPATCH"
+                        : item.id === "pending_rto"
+                          ? "RTO INSPECTION"
+                          : item.id === "pending_returns"
+                            ? "RETURNS"
+                            : item.id === "low_stock"
+                              ? "INVENTORY"
+                              : item.id === "pending_reviews"
+                                ? "REVIEWS"
+                                : "CAMPAIGNS";
+
+                const actionColor =
+                  item.severity === "critical"
+                    ? "text-rose-600 dark:text-rose-400"
+                    : item.severity === "high"
+                      ? "text-amber-700 dark:text-amber-300"
+                      : "text-emerald-700 dark:text-emerald-300";
+
+                return (
+                  <Link
+                    key={item.id}
+                    href={item.href}
+                    className="group flex flex-col justify-between rounded-xl border border-border/70 bg-secondary/35 p-3.5 transition-colors hover:bg-secondary/60"
+                  >
+                    <div>
+                      <p className="text-[10.5px] font-medium uppercase tracking-wider text-muted-foreground">
+                        {categoryLabel}
+                      </p>
+                      <p className="mt-1 truncate text-sm font-semibold text-foreground">
+                        {item.title}
+                      </p>
+                    </div>
+                    <div className="mt-1.5 flex items-center justify-between gap-2">
+                      <span className="truncate text-muted-foreground">
+                        {item.detail}
+                      </span>
+                      <span
+                        className={`inline-flex shrink-0 items-center gap-0.5 font-medium ${actionColor}`}
+                      >
+                        {item.actionLabel}
+                        <ArrowRight className="size-3 transition-transform group-hover:translate-x-0.5" />
+                      </span>
+                    </div>
+                  </Link>
+                );
+              })}
+            </div>
+          </section>
+        ) : (
+          <div className="flex items-center justify-between rounded-xl border border-border bg-card px-4 py-2.5 text-xs text-muted-foreground">
+            <span className="inline-flex items-center gap-2 text-foreground">
+              <CheckCircle2 className="size-3.5 text-emerald-500" />
+              All operations clear — nothing pending.
+            </span>
+            <Link
+              href="/admin/analytics"
+              className="inline-flex items-center gap-1 font-medium text-muted-foreground hover:text-foreground"
+            >
+              Analytics <ArrowRight className="size-3.5" />
+            </Link>
+          </div>
+        )
+      ) : null}
+
+      {/* ===================================================================== */}
+      {/* ZONE 3: CONSISTENT CORE ANALYTICS (Interactive SVG Graphs)            */}
+      {/* ===================================================================== */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        <div className="flex flex-col justify-between gap-5 rounded-2xl border border-border bg-card p-5 shadow-2xs dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04),0_1px_2px_rgba(0,0,0,0.35)] lg:col-span-8">
-          <div className="flex items-center justify-between">
+        {/* Revenue vs. Net Profit Interactive Column Graph */}
+        <div className="flex flex-col justify-between gap-4 rounded-xl border border-border bg-card p-5 shadow-2xs dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04),0_1px_2px_rgba(0,0,0,0.35)] lg:col-span-8">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-sm font-semibold text-foreground">
                 Revenue vs. Net Profit Breakdown
               </h2>
               <p className="text-xs text-muted-foreground">
-                Live financial waterfall from snapshotted product costs, shipping losses, and ad spend
+                {hoveredBarIdx !== null && profitBars[hoveredBarIdx]
+                  ? `${profitBars[hoveredBarIdx]!.label}: ${profitBars[hoveredBarIdx]!.display} (${
+                      grossSalesNum > 0
+                        ? ((profitBars[hoveredBarIdx]!.val / grossSalesNum) * 100).toFixed(1)
+                        : "0.0"
+                    }% of sales)`
+                  : "Hover any column to inspect exact breakdown"}
               </p>
             </div>
             <Link
@@ -247,63 +556,118 @@ export default function AdminCommandCenterPage() {
             </Link>
           </div>
 
-          <div className="space-y-3.5">
-            {[
-              {
-                label: "Net Revenue",
-                val: revenueNum,
-                formatted: `${sym}${p?.netRevenue ?? "0.00"}`,
-                bar: "bg-foreground",
-              },
-              {
-                label: "Product Cost",
-                val: cogsNum,
-                formatted: `-${sym}${p?.cogs ?? "0.00"}`,
-                bar: "bg-slate-400",
-              },
-              {
-                label: "Shipping Loss (Subsidy + RTO)",
-                val: delLossNum,
-                formatted: `-${sym}${p?.deliveryLoss ?? "0.00"}`,
-                bar: "bg-amber-500",
-              },
-              {
-                label: "Marketing & Ads",
-                val: adSpendNum,
-                formatted: `-${sym}${p?.adSpend ?? "0.00"}`,
-                bar: "bg-sky-500",
-              },
-              {
-                label: "Net Profit",
-                val: Math.abs(netProfitNum),
-                formatted: `${sym}${p?.netProfit ?? "0.00"}`,
-                bar: netProfitNum >= 0 ? "bg-emerald-600" : "bg-rose-600",
-              },
-            ].map((row) => {
-              const pct = Math.min(100, Math.round((row.val / chartMax) * 100));
-              return (
-                <div key={row.label} className="space-y-1">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-medium text-muted-foreground">
-                      {row.label}
-                    </span>
-                    <span className="font-semibold tabular-nums text-foreground">
-                      {row.formatted}
-                    </span>
-                  </div>
-                  <div className="h-2.5 w-full overflow-hidden rounded-full bg-secondary">
-                    <div
-                      className={`h-full rounded-full transition-all duration-300 ${row.bar}`}
-                      style={{ width: `${Math.max(row.val > 0 ? 4 : 0, pct)}%` }}
+          {/* Pure SVG Vertical Column Chart (Edge-to-Edge via ResizeObserver) */}
+          <div ref={profitWrapRef} className="w-full">
+            <svg
+              viewBox={`0 0 ${profitW} 220`}
+              width={profitW}
+              height={220}
+              className="block h-[220px] w-full"
+              role="img"
+              aria-label="Revenue vs Net Profit column graph"
+            >
+              {/* Horizontal dashed gridlines & Y ticks */}
+              {[0, 0.25, 0.5, 0.75, 1].map((ratio) => {
+                const y = 180 - ratio * 150;
+                const val = profitChartMax * ratio;
+                return (
+                  <g key={ratio}>
+                    <line
+                      x1={56}
+                      y1={y}
+                      x2={profitW - 12}
+                      y2={y}
+                      stroke="currentColor"
+                      className="text-border"
+                      strokeDasharray={ratio === 0 ? undefined : "3 3"}
+                      strokeWidth={1}
                     />
-                  </div>
-                </div>
-              );
-            })}
+                    <text
+                      x={48}
+                      y={y + 3}
+                      textAnchor="end"
+                      className="fill-muted-foreground font-mono text-[10px]"
+                    >
+                      {formatCompactMoney(val, sym)}
+                    </text>
+                  </g>
+                );
+              })}
+
+              {/* Columns */}
+              {profitBars.map((bar, idx) => {
+                const plotLeft = 60;
+                const plotRight = profitW - 12;
+                const slotW = (plotRight - plotLeft) / profitBars.length;
+                const barW = Math.min(58, Math.max(24, slotW * 0.5));
+                const x = plotLeft + idx * slotW + (slotW - barW) / 2;
+                const barH = Math.max(
+                  bar.val > 0 ? 4 : 0,
+                  (bar.val / profitChartMax) * 150
+                );
+                const y = 180 - barH;
+                const isHovered = hoveredBarIdx === idx;
+                const dimmed = hoveredBarIdx !== null && !isHovered;
+
+                return (
+                  <g
+                    key={bar.label}
+                    className="cursor-pointer"
+                    onMouseEnter={() => setHoveredBarIdx(idx)}
+                    onMouseLeave={() => setHoveredBarIdx(null)}
+                  >
+                    <rect
+                      x={x}
+                      y={y}
+                      width={barW}
+                      height={barH}
+                      rx={6}
+                      fill={bar.color}
+                      opacity={dimmed ? 0.35 : 0.92}
+                      className="transition-all duration-200 dark:hidden"
+                    />
+                    <rect
+                      x={x}
+                      y={y}
+                      width={barW}
+                      height={barH}
+                      rx={6}
+                      fill={bar.darkColor}
+                      opacity={dimmed ? 0.35 : 0.92}
+                      className="hidden transition-all duration-200 dark:block"
+                    />
+                    {/* Value above bar */}
+                    <text
+                      x={x + barW / 2}
+                      y={Math.max(14, y - 6)}
+                      textAnchor="middle"
+                      className={`font-mono text-[10px] font-semibold transition-opacity ${
+                        isHovered ? "fill-foreground" : "fill-muted-foreground"
+                      }`}
+                    >
+                      {formatCompactMoney(
+                        bar.label === "Net Profit" ? netProfitNum : bar.val,
+                        sym
+                      )}
+                    </text>
+                    {/* X-axis label */}
+                    <text
+                      x={x + barW / 2}
+                      y={200}
+                      textAnchor="middle"
+                      className="fill-muted-foreground text-[11px] font-medium"
+                    >
+                      {bar.short}
+                    </text>
+                  </g>
+                );
+              })}
+            </svg>
           </div>
         </div>
 
-        <div className="flex flex-col justify-between gap-5 rounded-2xl border border-border bg-card p-5 shadow-2xs dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04),0_1px_2px_rgba(0,0,0,0.35)] lg:col-span-4">
+        {/* Fulfillment & Retention Health */}
+        <div className="flex flex-col justify-between gap-5 rounded-xl border border-border bg-card p-5 shadow-2xs dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04),0_1px_2px_rgba(0,0,0,0.35)] lg:col-span-4">
           <div>
             <h2 className="text-sm font-semibold text-foreground">
               Fulfillment &amp; Retention Health
@@ -326,7 +690,7 @@ export default function AdminCommandCenterPage() {
             </div>
           </div>
 
-          <div className="space-y-2.5 text-xs">
+          <div className="space-y-2 text-xs">
             <div className="flex items-center justify-between rounded-xl bg-secondary/60 px-3 py-2">
               <span className="text-muted-foreground">Delivery Success</span>
               <StatusBadge
@@ -352,179 +716,376 @@ export default function AdminCommandCenterPage() {
         </div>
       </div>
 
-      {/* Row 3: 12-Col Split (7 Cols Funnel + 5 Cols Priority Operations Queue) */}
+      {/* Row 3: Interactive View & Conversion Retention Graph (7 cols) + Top Performers (5 cols) */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        <div className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-5 shadow-2xs dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04),0_1px_2px_rgba(0,0,0,0.35)] lg:col-span-7">
+        <div className="flex flex-col gap-4 rounded-xl border border-border bg-card p-5 shadow-2xs dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04),0_1px_2px_rgba(0,0,0,0.35)] lg:col-span-7">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-sm font-semibold text-foreground">
-                Product Conversion Funnel
+                View &amp; Conversion Retention Funnel
               </h2>
               <p className="text-xs text-muted-foreground">
-                Bot-filtered, 30-minute deduplicated storefront events
+                {funnelView === "trend"
+                  ? hoveredTrendIdx !== null && dailyTrend[hoveredTrendIdx]
+                    ? `${dailyTrend[hoveredTrendIdx]!.date} · ${dailyTrend[hoveredTrendIdx]!.views} views · ${dailyTrend[hoveredTrendIdx]!.purchases} purchases`
+                    : "Daily product views & purchases across selected range"
+                  : hoveredFunnelIdx !== null && funnelValues[hoveredFunnelIdx]
+                    ? `${funnelValues[hoveredFunnelIdx]!.stage}: ${funnelValues[hoveredFunnelIdx]!.count} (${funnelValues[hoveredFunnelIdx]!.conv}% step conv)`
+                    : "Stage-by-stage storefront conversion"}
               </p>
             </div>
-            <SegmentedTabs
-              layoutId="funnel-audience"
-              value={funnelAudience}
-              onChange={setFunnelAudience}
-              items={[
-                { value: "all", label: "All" },
-                { value: "logged_in", label: "Logged-In" },
-                { value: "guest", label: "Guest" },
-              ]}
-            />
+            <div className="flex flex-wrap items-center gap-2">
+              <SegmentedTabs
+                layoutId="overview-funnel-view"
+                value={funnelView}
+                onChange={setFunnelView}
+                items={[
+                  { value: "trend", label: "Daily Trend" },
+                  { value: "funnel", label: "By Stage" },
+                ]}
+              />
+              {funnelView === "funnel" ? (
+                <SegmentedTabs
+                  layoutId="funnel-audience"
+                  value={funnelAudience}
+                  onChange={setFunnelAudience}
+                  items={[
+                    { value: "all", label: "All" },
+                    { value: "logged_in", label: "Logged-In" },
+                    { value: "guest", label: "Guest" },
+                  ]}
+                />
+              ) : null}
+            </div>
           </div>
 
-          <div className="space-y-3 text-xs">
-            {funnelValues.map((step) => {
-              const pct = Math.round((step.count / maxFunnel) * 100);
-              return (
-                <div key={step.stage} className="space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono font-medium text-foreground">
-                      {step.stage}
+          <div ref={funnelWrapRef} className="w-full">
+            {funnelView === "trend" ? (
+              dailyTrend.length === 0 ? (
+                <p className="py-12 text-center text-xs text-muted-foreground">
+                  No daily view data in this period.
+                </p>
+              ) : (
+                <div>
+                  <svg
+                    viewBox={`0 0 ${funnelW} 210`}
+                    width={funnelW}
+                    height={210}
+                    className="block h-[210px] w-full"
+                    role="img"
+                    aria-label="Daily views and purchases trend graph"
+                  >
+                    <defs>
+                      <linearGradient
+                        id="overviewViewsGrad"
+                        x1="0"
+                        y1="0"
+                        x2="0"
+                        y2="1"
+                      >
+                        <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.28" />
+                        <stop offset="100%" stopColor="#38bdf8" stopOpacity="0" />
+                      </linearGradient>
+                    </defs>
+
+                    {[0, 0.5, 1].map((ratio) => {
+                      const y = 175 - ratio * 145;
+                      return (
+                        <g key={ratio}>
+                          <line
+                            x1={40}
+                            y1={y}
+                            x2={funnelW - 12}
+                            y2={y}
+                            stroke="currentColor"
+                            className="text-border"
+                            strokeDasharray={ratio === 0 ? undefined : "3 3"}
+                            strokeWidth={1}
+                          />
+                          <text
+                            x={34}
+                            y={y + 3}
+                            textAnchor="end"
+                            className="fill-muted-foreground font-mono text-[10px]"
+                          >
+                            {Math.round(maxTrendViews * ratio)}
+                          </text>
+                        </g>
+                      );
+                    })}
+
+                    {(() => {
+                      const n = dailyTrend.length;
+                      const plotLeft = 44;
+                      const plotRight = funnelW - 14;
+                      const stepX = n > 1 ? (plotRight - plotLeft) / (n - 1) : 0;
+                      const pts = dailyTrend.map((pt, i) => ({
+                        x: n > 1 ? plotLeft + i * stepX : (plotLeft + plotRight) / 2,
+                        yViews: 175 - (pt.views / maxTrendViews) * 145,
+                        yPurchases: 175 - (pt.purchases / maxTrendViews) * 145,
+                        pt,
+                      }));
+
+                      const linePath = pts
+                        .map((p, i) => `${i === 0 ? "M" : "L"}${p.x},${p.yViews}`)
+                        .join(" ");
+                      const areaPath = `${linePath} L${pts[pts.length - 1]!.x},175 L${pts[0]!.x},175 Z`;
+                      const purchasePath = pts
+                        .map(
+                          (p, i) => `${i === 0 ? "M" : "L"}${p.x},${p.yPurchases}`
+                        )
+                        .join(" ");
+
+                      return (
+                        <>
+                          <path d={areaPath} fill="url(#overviewViewsGrad)" />
+                          <path
+                            d={linePath}
+                            fill="none"
+                            stroke="#0284c7"
+                            strokeWidth={2}
+                            className="dark:stroke-sky-400"
+                          />
+                          <path
+                            d={purchasePath}
+                            fill="none"
+                            stroke="#059669"
+                            strokeWidth={2}
+                            className="dark:stroke-emerald-400"
+                          />
+
+                          {pts.map((p, i) => {
+                            const showLabel =
+                              i === 0 ||
+                              i === n - 1 ||
+                              i === Math.floor(n / 2);
+                            return (
+                              <g
+                                key={p.pt.date}
+                                className="cursor-pointer"
+                                onMouseEnter={() => setHoveredTrendIdx(i)}
+                                onMouseLeave={() => setHoveredTrendIdx(null)}
+                              >
+                                <rect
+                                  x={p.x - Math.max(6, stepX / 2)}
+                                  y={20}
+                                  width={Math.max(12, stepX)}
+                                  height={160}
+                                  fill="transparent"
+                                />
+                                {hoveredTrendIdx === i ? (
+                                  <>
+                                    <line
+                                      x1={p.x}
+                                      y1={28}
+                                      x2={p.x}
+                                      y2={175}
+                                      stroke="currentColor"
+                                      className="text-muted-foreground/40"
+                                      strokeDasharray="2 2"
+                                    />
+                                    <circle
+                                      cx={p.x}
+                                      cy={p.yViews}
+                                      r={4}
+                                      fill="#0284c7"
+                                    />
+                                    <circle
+                                      cx={p.x}
+                                      cy={p.yPurchases}
+                                      r={3.5}
+                                      fill="#059669"
+                                    />
+                                  </>
+                                ) : null}
+                                {showLabel ? (
+                                  <text
+                                    x={p.x}
+                                    y={196}
+                                    textAnchor={
+                                      i === 0
+                                        ? "start"
+                                        : i === n - 1
+                                          ? "end"
+                                          : "middle"
+                                    }
+                                    className="fill-muted-foreground font-mono text-[10px]"
+                                  >
+                                    {p.pt.date.slice(5)}
+                                  </text>
+                                ) : null}
+                              </g>
+                            );
+                          })}
+                        </>
+                      );
+                    })()}
+                  </svg>
+                  <div className="mt-1 flex items-center justify-end gap-4 text-[11px] text-muted-foreground">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="size-2 rounded-full bg-sky-500" />
+                      Product Views
                     </span>
-                    <span className="tabular-nums text-muted-foreground">
-                      <strong className="text-foreground">{step.count}</strong>{" "}
-                      ({step.conv}%)
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="size-2 rounded-full bg-emerald-500" />
+                      Purchases
                     </span>
-                  </div>
-                  <div className="h-2 w-full overflow-hidden rounded-full bg-secondary">
-                    <div
-                      className="h-full rounded-full bg-primary transition-all duration-300"
-                      style={{ width: `${pct}%` }}
-                    />
                   </div>
                 </div>
-              );
-            })}
-          </div>
-        </div>
-
-        <div className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-5 shadow-2xs dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04),0_1px_2px_rgba(0,0,0,0.35)] lg:col-span-5">
-          <div>
-            <h2 className="text-sm font-semibold text-foreground">
-              Priority Operations Queue
-            </h2>
-            <p className="text-xs text-muted-foreground">
-              1-click jumps to resolve pending warehouse &amp; support tasks
-            </p>
-          </div>
-
-          <div className="space-y-2.5 text-xs">
-            {[
-              {
-                label: "Confirmed orders ready for 1-click courier booking",
-                count: ops?.unbookedOrders ?? 0,
-                href: "/admin/orders?status=confirmed",
-                tone: (ops?.unbookedOrders ?? 0) > 0 ? "info" : "neutral",
-              },
-              {
-                label: "RTO orders awaiting manual restock inspection",
-                count: ops?.pendingRto ?? 0,
-                href: "/admin/orders?status=pending_restock_inspection",
-                tone: (ops?.pendingRto ?? 0) > 0 ? "warning" : "neutral",
-              },
-              {
-                label: "Customer return / exchange proofs pending review",
-                count: ops?.pendingReturns ?? 0,
-                href: "/admin/returns",
-                tone: (ops?.pendingReturns ?? 0) > 0 ? "warning" : "neutral",
-              },
-              {
-                label: "Variants at or below low-stock threshold",
-                count: ops?.lowStockVariants ?? 0,
-                href: "/admin/catalog?tab=products",
-                tone: (ops?.lowStockVariants ?? 0) > 0 ? "danger" : "neutral",
-              },
-            ].map((item) => (
-              <Link
-                key={item.label}
-                href={item.href}
-                className="flex items-center justify-between gap-3 rounded-xl border border-border/70 bg-secondary/40 px-3.5 py-3 transition-colors hover:bg-secondary"
+              )
+            ) : (
+              <svg
+                viewBox={`0 0 ${funnelW} 210`}
+                width={funnelW}
+                height={210}
+                className="block h-[210px] w-full"
+                role="img"
+                aria-label="Funnel conversion stages graph"
               >
-                <span className="font-medium text-foreground">{item.label}</span>
-                <div className="flex shrink-0 items-center gap-2">
-                  <StatusBadge
-                    status={item.tone}
-                    tone={item.tone as "info" | "warning" | "danger" | "neutral"}
-                    label={String(item.count)}
-                  />
-                  <ArrowRight className="size-3.5 text-muted-foreground" />
-                </div>
-              </Link>
-            ))}
+                {[0, 0.5, 1].map((ratio) => {
+                  const y = 175 - ratio * 140;
+                  return (
+                    <g key={ratio}>
+                      <line
+                        x1={40}
+                        y1={y}
+                        x2={funnelW - 12}
+                        y2={y}
+                        stroke="currentColor"
+                        className="text-border"
+                        strokeDasharray={ratio === 0 ? undefined : "3 3"}
+                        strokeWidth={1}
+                      />
+                      <text
+                        x={34}
+                        y={y + 3}
+                        textAnchor="end"
+                        className="fill-muted-foreground font-mono text-[10px]"
+                      >
+                        {Math.round(maxFunnel * ratio)}
+                      </text>
+                    </g>
+                  );
+                })}
+
+                {funnelValues.map((step, idx) => {
+                  const plotLeft = 44;
+                  const plotRight = funnelW - 12;
+                  const slotW = (plotRight - plotLeft) / Math.max(1, funnelValues.length);
+                  const barW = Math.min(54, Math.max(22, slotW * 0.52));
+                  const x = plotLeft + idx * slotW + (slotW - barW) / 2;
+                  const barH = Math.max(
+                    step.count > 0 ? 4 : 0,
+                    (step.count / maxFunnel) * 140
+                  );
+                  const y = 175 - barH;
+                  const isHovered = hoveredFunnelIdx === idx;
+                  const dimmed = hoveredFunnelIdx !== null && !isHovered;
+
+                  return (
+                    <g
+                      key={step.stage}
+                      className="cursor-pointer"
+                      onMouseEnter={() => setHoveredFunnelIdx(idx)}
+                      onMouseLeave={() => setHoveredFunnelIdx(null)}
+                    >
+                      <rect
+                        x={x}
+                        y={y}
+                        width={barW}
+                        height={barH}
+                        rx={6}
+                        className="fill-primary transition-opacity duration-200"
+                        opacity={dimmed ? 0.3 : 0.9}
+                      />
+                      <text
+                        x={x + barW / 2}
+                        y={Math.max(14, y - 6)}
+                        textAnchor="middle"
+                        className="fill-foreground font-mono text-[10px] font-semibold"
+                      >
+                        {step.count}
+                      </text>
+                      <text
+                        x={x + barW / 2}
+                        y={195}
+                        textAnchor="middle"
+                        className="fill-muted-foreground text-[10.5px] font-medium"
+                      >
+                        {STAGE_SHORT_LABELS[step.stage] ?? step.stage}
+                      </text>
+                    </g>
+                  );
+                })}
+              </svg>
+            )}
           </div>
         </div>
-      </div>
-      {/* Row 4: Compact Top Performers Strip */}
-      {data?.analytics.topProducts?.length || data?.analytics.topCategories?.length ? (
-        <div className="rounded-2xl border border-border bg-card p-5 shadow-2xs dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04),0_1px_2px_rgba(0,0,0,0.35)]">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-foreground">
-              Top Performers ({days === "1" ? "Today" : `Last ${days} Days`})
-            </h2>
+
+        {/* Top Performers */}
+        <div className="flex flex-col justify-between gap-4 rounded-xl border border-border bg-card p-5 shadow-2xs dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04),0_1px_2px_rgba(0,0,0,0.35)] lg:col-span-5">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-sm font-semibold text-foreground">
+                Top Performers
+              </h2>
+              <p className="text-xs text-muted-foreground">
+                Leading products and category for the selected period
+              </p>
+            </div>
             <Link
               href="/admin/analytics"
               className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground"
             >
-              Full Leaderboard <ArrowRight className="size-3.5" />
+              Leaderboard <ArrowRight className="size-3.5" />
             </Link>
           </div>
-          <div className="grid gap-3 sm:grid-cols-3 text-xs">
-            {(() => {
-              const prods = data.analytics.topProducts ?? [];
-              const mostSold = [...prods].sort((a, b) => b.unitsSold - a.unitsSold)[0];
-              const highestProfit = [...prods].sort((a, b) => b.profit - a.profit)[0];
-              const topCat = [...(data.analytics.topCategories ?? [])].sort(
-                (a, b) => b.revenue - a.revenue
-              )[0];
-              return (
-                <>
-                  <div className="rounded-xl border border-border/70 bg-secondary/35 p-3">
-                    <p className="text-[10.5px] font-medium uppercase tracking-wider text-muted-foreground">
-                      Most Sold Product
-                    </p>
-                    <p className="mt-1 truncate text-sm font-semibold text-foreground">
-                      {mostSold?.productTitle ?? "—"}
-                    </p>
-                    <p className="mt-0.5 tabular-nums text-muted-foreground">
-                      {mostSold ? `${mostSold.unitsSold} units sold` : "No sales yet"}
-                    </p>
-                  </div>
-                  <div className="rounded-xl border border-border/70 bg-secondary/35 p-3">
-                    <p className="text-[10.5px] font-medium uppercase tracking-wider text-muted-foreground">
-                      Highest Profit Product
-                    </p>
-                    <p className="mt-1 truncate text-sm font-semibold text-foreground">
-                      {highestProfit?.productTitle ?? "—"}
-                    </p>
-                    <p className="mt-0.5 tabular-nums text-emerald-700 dark:text-emerald-300">
-                      {highestProfit
-                        ? `${sym}${highestProfit.profit.toLocaleString("en-US", { maximumFractionDigits: 0 })} profit`
-                        : "No profit yet"}
-                    </p>
-                  </div>
-                  <div className="rounded-xl border border-border/70 bg-secondary/35 p-3">
-                    <p className="text-[10.5px] font-medium uppercase tracking-wider text-muted-foreground">
-                      Top Category
-                    </p>
-                    <p className="mt-1 truncate text-sm font-semibold text-foreground">
-                      {topCat?.categoryName ?? "—"}
-                    </p>
-                    <p className="mt-0.5 tabular-nums text-muted-foreground">
-                      {topCat
-                        ? `${sym}${topCat.revenue.toLocaleString("en-US", { maximumFractionDigits: 0 })} · ${topCat.orderCount} orders`
-                        : "No orders yet"}
-                    </p>
-                  </div>
-                </>
-              );
-            })()}
+
+          <div className="space-y-2.5 text-xs">
+            <div className="rounded-xl border border-border/70 bg-secondary/35 p-3.5">
+              <p className="text-[10.5px] font-medium uppercase tracking-wider text-muted-foreground">
+                Most Sold Product
+              </p>
+              <p className="mt-1 truncate text-sm font-semibold text-foreground">
+                {mostSold?.productTitle ?? "—"}
+              </p>
+              <p className="mt-0.5 tabular-nums text-muted-foreground">
+                {mostSold
+                  ? `${mostSold.unitsSold} units sold · ${sym}${mostSold.revenue.toLocaleString("en-US", { maximumFractionDigits: 0 })} sales`
+                  : "No sales in this window"}
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-border/70 bg-secondary/35 p-3.5">
+              <p className="text-[10.5px] font-medium uppercase tracking-wider text-muted-foreground">
+                Highest Profit Product
+              </p>
+              <p className="mt-1 truncate text-sm font-semibold text-foreground">
+                {highestProfit?.productTitle ?? "—"}
+              </p>
+              <p className="mt-0.5 tabular-nums text-emerald-700 dark:text-emerald-300">
+                {highestProfit
+                  ? `${sym}${highestProfit.profit.toLocaleString("en-US", { maximumFractionDigits: 0 })} profit`
+                  : "No profit data yet"}
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-border/70 bg-secondary/35 p-3.5">
+              <p className="text-[10.5px] font-medium uppercase tracking-wider text-muted-foreground">
+                Top Category
+              </p>
+              <p className="mt-1 truncate text-sm font-semibold text-foreground">
+                {topCat?.categoryName ?? "—"}
+              </p>
+              <p className="mt-0.5 tabular-nums text-muted-foreground">
+                {topCat
+                  ? `${sym}${topCat.revenue.toLocaleString("en-US", { maximumFractionDigits: 0 })} · ${topCat.orderCount} orders`
+                  : "No category orders yet"}
+              </p>
+            </div>
           </div>
         </div>
-      ) : null}
+      </div>
     </div>
   );
 }

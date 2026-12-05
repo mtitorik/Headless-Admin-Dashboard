@@ -1,9 +1,14 @@
-import { and, count, eq, gt, lte, sql } from "drizzle-orm";
+import { and, count, eq, gt, inArray, lte, sql } from "drizzle-orm";
 import { type NextRequest } from "next/server";
 import { db } from "@/db";
 import {
+  coupons,
   inventoryLevels,
+  offers,
   orders,
+  productReviews,
+  products,
+  productVariants,
   returnRequests,
   stockReservations,
 } from "@/db/schema";
@@ -12,12 +17,23 @@ import { handleApiError, ok } from "@/lib/api-response";
 import { getAnalyticsOverview } from "@/modules/analytics/analytics.service";
 import { getStoreSettings } from "@/modules/cms/cms.service";
 
+export interface AttentionItem {
+  id: string;
+  severity: "critical" | "high" | "medium";
+  title: string;
+  detail: string;
+  count: number;
+  actionLabel: string;
+  href: string;
+}
+
 export async function GET(req: NextRequest) {
   try {
     await requireAdminApi(req);
     const daysParam = Number(req.nextUrl.searchParams.get("days") ?? "30");
     const days = Number.isFinite(daysParam) ? daysParam : 30;
     const now = new Date();
+    const in48Hours = new Date(now.getTime() + 48 * 60 * 60 * 1000);
 
     const [
       settings,
@@ -26,7 +42,11 @@ export async function GET(req: NextRequest) {
       unbookedRows,
       rtoRows,
       pendingReturnRows,
+      pendingReviewRows,
+      outOfStockRows,
       lowStockRows,
+      expiringOffersRows,
+      expiringCouponsRows,
       healthRows,
     ] = await Promise.all([
       getStoreSettings(),
@@ -43,7 +63,7 @@ export async function GET(req: NextRequest) {
       db
         .select({ value: count() })
         .from(orders)
-        .where(eq(orders.orderStatus, "confirmed")),
+        .where(inArray(orders.orderStatus, ["pending", "confirmed", "packed"])),
       db
         .select({ value: count() })
         .from(orders)
@@ -54,8 +74,54 @@ export async function GET(req: NextRequest) {
         .where(eq(returnRequests.status, "requested")),
       db
         .select({ value: count() })
+        .from(productReviews)
+        .where(eq(productReviews.status, "pending")),
+      db
+        .select({ value: count() })
         .from(inventoryLevels)
-        .where(lte(inventoryLevels.availableQty, inventoryLevels.lowStockThreshold)),
+        .innerJoin(
+          productVariants,
+          eq(inventoryLevels.variantId, productVariants.id)
+        )
+        .innerJoin(products, eq(productVariants.productId, products.id))
+        .where(
+          and(
+            eq(productVariants.isActive, true),
+            eq(products.isActive, true),
+            eq(productVariants.isPreorder, false),
+            eq(products.isPreorder, false),
+            lte(inventoryLevels.availableQty, 0)
+          )
+        ),
+      db
+        .select({ value: count() })
+        .from(inventoryLevels)
+        .where(
+          and(
+            gt(inventoryLevels.availableQty, 0),
+            lte(inventoryLevels.availableQty, inventoryLevels.lowStockThreshold)
+          )
+        ),
+      db
+        .select({ value: count() })
+        .from(offers)
+        .where(
+          and(
+            eq(offers.isActive, true),
+            gt(offers.endsAt, now),
+            lte(offers.endsAt, in48Hours)
+          )
+        ),
+      db
+        .select({ value: count() })
+        .from(coupons)
+        .where(
+          and(
+            eq(coupons.isActive, true),
+            gt(coupons.endsAt, now),
+            lte(coupons.endsAt, in48Hours)
+          )
+        ),
       db.execute(sql`
         SELECT
           COUNT(*) FILTER (WHERE order_status = 'delivered')::int AS delivered_count,
@@ -102,10 +168,127 @@ export async function GET(req: NextRequest) {
     const unbookedOrders = unbookedRows[0]?.value ?? 0;
     const pendingRto = rtoRows[0]?.value ?? 0;
     const pendingReturns = pendingReturnRows[0]?.value ?? 0;
+    const pendingReviews = pendingReviewRows[0]?.value ?? 0;
+    const outOfStockVariants = outOfStockRows[0]?.value ?? 0;
     const lowStockVariants = lowStockRows[0]?.value ?? 0;
+    const expiringOffers = expiringOffersRows[0]?.value ?? 0;
+    const expiringCoupons = expiringCouponsRows[0]?.value ?? 0;
     const activeStockLocks = activeLocksRows[0]?.value ?? 0;
 
+    // Build dynamic priority-sorted attention items (zero-noise: omit 0-count items)
+    const attentionItems: AttentionItem[] = [];
+    const netProfitNum = Number(analytics.profitability.netProfit ?? 0);
+
+    if (outOfStockVariants > 0) {
+      attentionItems.push({
+        id: "out_of_stock",
+        severity: "critical",
+        title: `${outOfStockVariants} variant${outOfStockVariants === 1 ? "" : "s"} out of stock`,
+        detail: "Active storefront SKUs at 0 units cannot be ordered.",
+        count: outOfStockVariants,
+        actionLabel: "Restock Now",
+        href: "/admin/catalog?tab=products&low_stock=1",
+      });
+    }
+
+    if (netProfitNum < 0) {
+      attentionItems.push({
+        id: "negative_profit",
+        severity: "critical",
+        title: `Net profit is negative (${settings.currencySymbol}${analytics.profitability.netProfit})`,
+        detail: "Ad spend, shipping losses, or discounts exceed gross margin.",
+        count: 1,
+        actionLabel: "Inspect Breakdown",
+        href: "/admin/analytics",
+      });
+    }
+
+    if (unbookedOrders > 0) {
+      attentionItems.push({
+        id: "unbooked_orders",
+        severity: "high",
+        title: `${unbookedOrders} order${unbookedOrders === 1 ? "" : "s"} awaiting dispatch`,
+        detail: "Confirmed or packed orders ready for 1-click courier booking.",
+        count: unbookedOrders,
+        actionLabel: "Dispatch Orders",
+        href: "/admin/orders?status=confirmed",
+      });
+    }
+
+    if (pendingRto > 0) {
+      attentionItems.push({
+        id: "pending_rto",
+        severity: "high",
+        title: `${pendingRto} RTO parcel${pendingRto === 1 ? " needs" : "s need"} inspection`,
+        detail: "Verify returned items before restocking.",
+        count: pendingRto,
+        actionLabel: "Inspect",
+        href: "/admin/orders?status=pending_restock_inspection",
+      });
+    }
+
+    if (pendingReturns > 0) {
+      attentionItems.push({
+        id: "pending_returns",
+        severity: "high",
+        title: `${pendingReturns} return / exchange request${pendingReturns === 1 ? "" : "s"}`,
+        detail: "Review customer proofs.",
+        count: pendingReturns,
+        actionLabel: "Review",
+        href: "/admin/returns",
+      });
+    }
+
+    if (lowStockVariants > 0) {
+      attentionItems.push({
+        id: "low_stock",
+        severity: "medium",
+        title: `${lowStockVariants} variant${lowStockVariants === 1 ? "" : "s"} low on stock`,
+        detail: "At or below low-stock threshold.",
+        count: lowStockVariants,
+        actionLabel: "Restock",
+        href: "/admin/catalog?tab=products&low_stock=1",
+      });
+    }
+
+    if (pendingReviews > 0) {
+      attentionItems.push({
+        id: "pending_reviews",
+        severity: "medium",
+        title: `${pendingReviews} product review${pendingReviews === 1 ? "" : "s"} pending`,
+        detail: "Awaiting moderation.",
+        count: pendingReviews,
+        actionLabel: "Moderate",
+        href: "/admin/catalog?tab=reviews",
+      });
+    }
+
+    if (expiringOffers > 0) {
+      attentionItems.push({
+        id: "expiring_offers",
+        severity: "medium",
+        title: `${expiringOffers} offer${expiringOffers === 1 ? "" : "s"} expiring within 48h`,
+        detail: "Extend or replace ending promotional campaigns.",
+        count: expiringOffers,
+        actionLabel: "View Offers",
+        href: "/admin/offers",
+      });
+    }
+
+    if (expiringCoupons > 0) {
+      attentionItems.push({
+        id: "expiring_coupons",
+        severity: "medium",
+        title: `${expiringCoupons} coupon${expiringCoupons === 1 ? "" : "s"} expiring within 48h`,
+        detail: "Check promo code end dates and remaining usage caps.",
+        count: expiringCoupons,
+        actionLabel: "View Coupons",
+        href: "/admin/coupons",
+      });
+    }
+
     return ok({
+      generatedAt: now.toISOString(),
       store: {
         storeName: settings.storeName,
         currencyCode: settings.currencyCode,
@@ -113,13 +296,17 @@ export async function GET(req: NextRequest) {
         stockReservationMinutes: settings.stockReservationMinutes,
       },
       analytics,
+      attentionItems,
       operations: {
         activeStockLocks,
         unbookedOrders,
         pendingRto,
         pendingReturns,
+        pendingReviews,
+        outOfStockVariants,
         lowStockVariants,
-        actionRequiredTotal: unbookedOrders + pendingRto + pendingReturns,
+        actionRequiredTotal:
+          unbookedOrders + pendingRto + pendingReturns + outOfStockVariants,
       },
       health: {
         deliverySuccessPct,

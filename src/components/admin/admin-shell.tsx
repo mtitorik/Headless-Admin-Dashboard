@@ -6,6 +6,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   BarChart3,
   Bell,
+  ChevronDown,
   FileText,
   FolderTree,
   Layers,
@@ -209,7 +210,16 @@ export function AdminShell({
   const [darkMode, setDarkMode] = React.useState(false);
   const [cmdOpen, setCmdOpen] = React.useState(false);
   const [bellOpen, setBellOpen] = React.useState(false);
+  const [profileOpen, setProfileOpen] = React.useState(false);
   const [loggingOut, setLoggingOut] = React.useState(false);
+
+  const userInitials = React.useMemo(() => {
+    const parts = user.name.trim().split(/\s+/);
+    if (parts.length >= 2) {
+      return `${parts[0]![0]}${parts[1]![0]}`.toUpperCase();
+    }
+    return user.name.slice(0, 2).toUpperCase();
+  }, [user.name]);
 
   const totalAlerts =
     liveCounts.unbookedOrders +
@@ -367,74 +377,19 @@ export function AdminShell({
           ))}
         </nav>
 
-        {/* Bottom Theme Toggle & Profile */}
-        <div className="space-y-2 border-t border-border p-3">
-          {isCollapsed ? (
+        {/* Collapsed-only Expand Control */}
+        {isCollapsed ? (
+          <div className="border-t border-border p-3">
             <button
               type="button"
               onClick={() => setCollapsed(false)}
               title="Expand sidebar"
-              className="mx-auto flex size-9 items-center justify-center rounded-xl text-muted-foreground hover:bg-secondary hover:text-foreground cursor-pointer"
+              className="mx-auto flex size-9 cursor-pointer items-center justify-center rounded-xl text-muted-foreground hover:bg-secondary hover:text-foreground"
             >
               <PanelLeftOpen className="size-4" />
             </button>
-          ) : null}
-
-          <button
-            type="button"
-            onClick={toggleDarkMode}
-            className={cn(
-              "flex w-full items-center gap-2 rounded-xl border border-border bg-secondary/60 px-3 py-2 text-xs font-medium text-foreground transition-colors hover:bg-secondary cursor-pointer",
-              isCollapsed && "justify-center px-0"
-            )}
-          >
-            {darkMode ? (
-              <Sun className="size-3.5 text-amber-400" />
-            ) : (
-              <Moon className="size-3.5 text-muted-foreground" />
-            )}
-            {!isCollapsed ? (
-              <span>{darkMode ? "Light Mode" : "Dark Mode"}</span>
-            ) : null}
-          </button>
-
-          {!isCollapsed ? (
-            <div className="rounded-xl border border-border bg-secondary/40 px-3 py-2">
-              <p className="truncate text-xs font-semibold text-foreground">
-                {user.name}
-              </p>
-              <p className="truncate text-[11px] text-muted-foreground">
-                {user.email}
-              </p>
-              <div className="mt-1.5 flex items-center gap-1.5">
-                <span className="rounded-full bg-secondary px-2 py-0.5 text-[10px] font-medium text-foreground">
-                  {user.roleName}
-                </span>
-                {user.totpEnabled ? (
-                  <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
-                    2FA On
-                  </span>
-                ) : null}
-              </div>
-            </div>
-          ) : null}
-
-          <button
-            type="button"
-            disabled={loggingOut}
-            onClick={handleLogout}
-            title="Sign out"
-            className={cn(
-              "flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-rose-500/10 hover:text-rose-600 cursor-pointer",
-              isCollapsed && "justify-center px-0"
-            )}
-          >
-            <LogOut className="size-3.5" />
-            {!isCollapsed ? (
-              <span>{loggingOut ? "Signing out..." : "Sign out"}</span>
-            ) : null}
-          </button>
-        </div>
+          </div>
+        ) : null}
       </div>
     );
   }
@@ -509,7 +464,7 @@ export function AdminShell({
             </kbd>
           </button>
 
-          {/* Right Quick Actions (Mobile Search + Activity Bell) */}
+          {/* Right Quick Actions (Mobile Search + Theme Toggle + Activity Bell + Profile) */}
           <div className="relative flex items-center gap-2">
             <button
               type="button"
@@ -520,9 +475,39 @@ export function AdminShell({
               <Search className="size-4" />
             </button>
 
+            {/* Compact Switch-Only Dark / Light Mode Toggle */}
             <button
               type="button"
-              onClick={() => setBellOpen((prev) => !prev)}
+              role="switch"
+              aria-checked={darkMode}
+              aria-label={darkMode ? "Switch to light mode" : "Switch to dark mode"}
+              title={darkMode ? "Switch to light mode" : "Switch to dark mode"}
+              onClick={toggleDarkMode}
+              className={cn(
+                "relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border border-border p-0.5 transition-colors",
+                darkMode ? "bg-secondary" : "bg-secondary/80"
+              )}
+            >
+              <span
+                className={cn(
+                  "flex size-5.5 items-center justify-center rounded-full bg-card shadow-xs transition-transform duration-200",
+                  darkMode ? "translate-x-5" : "translate-x-0"
+                )}
+              >
+                {darkMode ? (
+                  <Moon className="size-3 text-foreground" />
+                ) : (
+                  <Sun className="size-3 text-amber-500" />
+                )}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setProfileOpen(false);
+                setBellOpen((prev) => !prev);
+              }}
               aria-label="Activity & Alerts"
               className="relative rounded-full border border-border bg-card p-2 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground cursor-pointer"
             >
@@ -533,6 +518,76 @@ export function AdminShell({
                 </span>
               ) : null}
             </button>
+
+            {/* User Profile Pill & Dropdown */}
+            <button
+              type="button"
+              onClick={() => {
+                setBellOpen(false);
+                setProfileOpen((prev) => !prev);
+              }}
+              aria-label="Account menu"
+              className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-border bg-card py-1 pr-2.5 pl-1 transition-colors hover:bg-secondary"
+            >
+              <span className="flex size-7 items-center justify-center rounded-full bg-primary text-[11px] font-semibold text-primary-foreground">
+                {userInitials}
+              </span>
+              <span className="hidden max-w-[110px] truncate text-xs font-medium text-foreground sm:inline">
+                {user.name}
+              </span>
+              <ChevronDown className="size-3.5 text-muted-foreground" />
+            </button>
+
+            {profileOpen ? (
+              <>
+                <div
+                  className="fixed inset-0 z-40"
+                  onClick={() => setProfileOpen(false)}
+                />
+                <div className="absolute top-11 right-0 z-50 w-64 overflow-hidden rounded-xl border border-border bg-card shadow-xl">
+                  <div className="border-b border-border px-3.5 py-3">
+                    <p className="truncate text-xs font-semibold text-foreground">
+                      {user.name}
+                    </p>
+                    <p className="truncate text-[11px] text-muted-foreground">
+                      {user.email}
+                    </p>
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      <span className="rounded-full bg-secondary px-2 py-0.5 text-[10px] font-medium text-foreground">
+                        {user.roleName}
+                      </span>
+                      {user.totpEnabled ? (
+                        <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+                          2FA On
+                        </span>
+                      ) : null}
+                    </div>
+                  </div>
+                  <div className="p-1.5 text-xs">
+                    <Link
+                      href="/admin/settings"
+                      onClick={() => setProfileOpen(false)}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-foreground transition-colors hover:bg-secondary"
+                    >
+                      <Settings className="size-3.5 text-muted-foreground" />
+                      <span>Store Settings &amp; 2FA</span>
+                    </Link>
+                    <button
+                      type="button"
+                      disabled={loggingOut}
+                      onClick={() => {
+                        setProfileOpen(false);
+                        void handleLogout();
+                      }}
+                      className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-rose-600 transition-colors hover:bg-rose-500/10 dark:text-rose-400"
+                    >
+                      <LogOut className="size-3.5" />
+                      <span>{loggingOut ? "Signing out..." : "Sign out"}</span>
+                    </button>
+                  </div>
+                </div>
+              </>
+            ) : null}
 
             {bellOpen ? (
               <>
