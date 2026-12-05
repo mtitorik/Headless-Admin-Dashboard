@@ -82,3 +82,30 @@ export const slugRedirectCreateSchema = z.object({
   newSlug: z.string().min(1).max(255),
   httpStatus: z.number().int().min(301).max(308).default(301),
 });
+
+export const popupCreateSchema = z.object({
+  title: z.string().min(1, "Popup title is required").max(200),
+  subtitle: z.string().max(600).nullable().optional(),
+  imageUrl: z.string().nullable().optional(),
+  ctaLabel: z.string().max(80).nullable().optional(),
+  ctaUrl: z.string().max(500).nullable().optional(),
+  couponCode: z
+    .string()
+    .max(60)
+    .nullable()
+    .optional()
+    .transform((v) => (v && v.trim() ? v.trim().toUpperCase() : null)),
+  triggerType: z
+    .enum(["on_load", "delay", "scroll", "exit_intent"])
+    .default("delay"),
+  triggerValue: z.number().int().min(0).max(300).default(5),
+  frequency: z
+    .enum(["once_per_session", "once_per_day", "always"])
+    .default("once_per_session"),
+  targetPage: z.enum(["all", "home", "product", "cart"]).default("all"),
+  startsAt: nullableIsoDate,
+  endsAt: nullableIsoDate,
+  isActive: z.boolean().default(true),
+});
+
+export const popupUpdateSchema = popupCreateSchema.partial();

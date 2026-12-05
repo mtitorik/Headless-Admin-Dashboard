@@ -6,6 +6,7 @@ import {
   navigationMenus,
   slugRedirects,
   staticPages,
+  storefrontPopups,
   storeSettings,
 } from "@/db/schema";
 import { AppError } from "@/lib/api-response";
@@ -19,6 +20,8 @@ import type {
   heroSlideUpdateSchema,
   navigationMenuCreateSchema,
   navigationMenuUpdateSchema,
+  popupCreateSchema,
+  popupUpdateSchema,
   slugRedirectCreateSchema,
   staticPageCreateSchema,
   staticPageUpdateSchema,
@@ -622,4 +625,155 @@ export async function resolvePublicSlugRedirect(
     )
     .limit(1);
   return redirect ?? null;
+}
+
+// ---------- Storefront Popups ----------
+
+export async function listPopups() {
+  return db
+    .select()
+    .from(storefrontPopups)
+    .orderBy(desc(storefrontPopups.createdAt));
+}
+
+export async function listActiveStorefrontPopups(targetPage?: string) {
+  const now = new Date();
+  const rows = await db
+    .select()
+    .from(storefrontPopups)
+    .where(
+      and(
+        eq(storefrontPopups.isActive, true),
+        or(isNull(storefrontPopups.startsAt), lte(storefrontPopups.startsAt, now)),
+        or(isNull(storefrontPopups.endsAt), gte(storefrontPopups.endsAt, now))
+      )
+    )
+    .orderBy(desc(storefrontPopups.createdAt));
+
+  if (!targetPage || targetPage === "all") return rows;
+  return rows.filter(
+    (p) => p.targetPage === "all" || p.targetPage === targetPage
+  );
+}
+
+export async function createPopup(
+  input: z.infer<typeof popupCreateSchema>,
+  ctx: AuditContext
+) {
+  return withTransaction(async (tx) => {
+    const [created] = await tx
+      .insert(storefrontPopups)
+      .values({
+        title: input.title.trim(),
+        subtitle: input.subtitle?.trim() || null,
+        imageUrl: input.imageUrl || null,
+        ctaLabel: input.ctaLabel?.trim() || null,
+        ctaUrl: input.ctaUrl?.trim() || null,
+        couponCode: input.couponCode ?? null,
+        triggerType: input.triggerType,
+        triggerValue: input.triggerValue,
+        frequency: input.frequency,
+        targetPage: input.targetPage,
+        startsAt: input.startsAt ?? null,
+        endsAt: input.endsAt ?? null,
+        isActive: input.isActive,
+      })
+      .returning();
+
+    await writeAuditLog(tx, {
+      actorType: "staff",
+      actorId: ctx.staffUserId,
+      action: "CMS_POPUP_CREATED",
+      entityType: "storefront_popup",
+      entityId: created!.id,
+      afterJson: created as unknown as Record<string, unknown>,
+      ipAddress: ctx.ipAddress ?? null,
+    });
+    return created!;
+  });
+}
+
+export async function updatePopup(
+  id: string,
+  input: z.infer<typeof popupUpdateSchema>,
+  ctx: AuditContext
+) {
+  return withTransaction(async (tx) => {
+    const [before] = await tx
+      .select()
+      .from(storefrontPopups)
+      .where(eq(storefrontPopups.id, id))
+      .limit(1);
+    if (!before) throw new AppError("Popup not found", 404, "NOT_FOUND");
+
+    const [after] = await tx
+      .update(storefrontPopups)
+      .set({
+        ...(input.title !== undefined ? { title: input.title.trim() } : {}),
+        ...(input.subtitle !== undefined
+          ? { subtitle: input.subtitle?.trim() || null }
+          : {}),
+        ...(input.imageUrl !== undefined
+          ? { imageUrl: input.imageUrl || null }
+          : {}),
+        ...(input.ctaLabel !== undefined
+          ? { ctaLabel: input.ctaLabel?.trim() || null }
+          : {}),
+        ...(input.ctaUrl !== undefined
+          ? { ctaUrl: input.ctaUrl?.trim() || null }
+          : {}),
+        ...(input.couponCode !== undefined
+          ? { couponCode: input.couponCode }
+          : {}),
+        ...(input.triggerType !== undefined
+          ? { triggerType: input.triggerType }
+          : {}),
+        ...(input.triggerValue !== undefined
+          ? { triggerValue: input.triggerValue }
+          : {}),
+        ...(input.frequency !== undefined ? { frequency: input.frequency } : {}),
+        ...(input.targetPage !== undefined
+          ? { targetPage: input.targetPage }
+          : {}),
+        ...(input.startsAt !== undefined ? { startsAt: input.startsAt } : {}),
+        ...(input.endsAt !== undefined ? { endsAt: input.endsAt } : {}),
+        ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
+        updatedAt: new Date(),
+      })
+      .where(eq(storefrontPopups.id, id))
+      .returning();
+
+    await writeAuditLog(tx, {
+      actorType: "staff",
+      actorId: ctx.staffUserId,
+      action: "CMS_POPUP_UPDATED",
+      entityType: "storefront_popup",
+      entityId: id,
+      beforeJson: before as unknown as Record<string, unknown>,
+      afterJson: after as unknown as Record<string, unknown>,
+      ipAddress: ctx.ipAddress ?? null,
+    });
+    return after!;
+  });
+}
+
+export async function deletePopup(id: string, ctx: AuditContext) {
+  return withTransaction(async (tx) => {
+    const [deleted] = await tx
+      .delete(storefrontPopups)
+      .where(eq(storefrontPopups.id, id))
+      .returning();
+    if (!deleted) throw new AppError("Popup not found", 404, "NOT_FOUND");
+
+    await writeAuditLog(tx, {
+      actorType: "staff",
+      actorId: ctx.staffUserId,
+      action: "CMS_POPUP_DELETED",
+      entityType: "storefront_popup",
+      entityId: id,
+      beforeJson: deleted as unknown as Record<string, unknown>,
+      ipAddress: ctx.ipAddress ?? null,
+    });
+    return deleted;
+  });
 }

@@ -124,3 +124,26 @@ export const slugRedirects = pgTable(
     uniqueIndex("slug_redirects_entity_old_uidx").on(table.entityType, table.oldSlug),
   ]
 );
+
+export const storefrontPopups = pgTable(
+  "storefront_popups",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    title: varchar("title", { length: 200 }).notNull(),
+    subtitle: text("subtitle"),
+    imageUrl: text("image_url"),
+    ctaLabel: varchar("cta_label", { length: 80 }),
+    ctaUrl: varchar("cta_url", { length: 500 }),
+    couponCode: varchar("coupon_code", { length: 60 }),
+    triggerType: varchar("trigger_type", { length: 30 }).notNull().default("delay"),
+    triggerValue: integer("trigger_value").notNull().default(5),
+    frequency: varchar("frequency", { length: 30 }).notNull().default("once_per_session"),
+    targetPage: varchar("target_page", { length: 40 }).notNull().default("all"),
+    startsAt: timestamp("starts_at", { withTimezone: true }),
+    endsAt: timestamp("ends_at", { withTimezone: true }),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index("storefront_popups_active_idx").on(table.isActive)]
+);

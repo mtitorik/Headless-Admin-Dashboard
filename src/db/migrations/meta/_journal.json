@@ -15,6 +15,13 @@
       "when": 1796472300824,
       "tag": "0001_productive_vertigo",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796475502465,
+      "tag": "0002_unknown_piledriver",
+      "breakpoints": true
     }
   ]
 }

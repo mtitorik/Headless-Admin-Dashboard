@@ -1,15 +1,17 @@
 "use client";
 
 import * as React from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { Pencil, Plus, Trash2, X } from "lucide-react";
 import { adminFetch } from "@/lib/admin-client";
 import { Button } from "@/components/ui/button";
 import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input, Select, Textarea } from "@/components/ui/input";
+import { FloatingInput, Input, Select, Textarea } from "@/components/ui/input";
+import { ConfirmDeleteButton } from "@/components/admin/confirm-delete-button";
 import { ImageUploader } from "@/components/admin/image-uploader";
 import { SegmentedTabs } from "@/components/admin/segmented-tabs";
+import { useToast } from "@/components/admin/toast";
 
-type Tab = "menus" | "slides" | "banners" | "pages" | "redirects";
+type Tab = "menus" | "slides" | "banners" | "popups" | "pages" | "redirects";
 
 interface NavMenu {
   id: string;
@@ -59,14 +61,50 @@ interface SlugRedirect {
   httpStatus: number;
 }
 
+interface StorefrontPopup {
+  id: string;
+  title: string;
+  subtitle: string | null;
+  imageUrl: string | null;
+  ctaLabel: string | null;
+  ctaUrl: string | null;
+  couponCode: string | null;
+  triggerType: "on_load" | "delay" | "scroll" | "exit_intent";
+  triggerValue: number;
+  frequency: "once_per_session" | "once_per_day" | "always";
+  targetPage: "all" | "home" | "product" | "cart";
+  startsAt: string | null;
+  endsAt: string | null;
+  isActive: boolean;
+}
+
 export default function AdminCmsPage() {
+  const toast = useToast();
   const [tab, setTab] = React.useState<Tab>("menus");
   const [error, setError] = React.useState<string | null>(null);
   const [menus, setMenus] = React.useState<NavMenu[]>([]);
   const [slides, setSlides] = React.useState<HeroSlide[]>([]);
   const [banners, setBanners] = React.useState<Banner[]>([]);
+  const [popups, setPopups] = React.useState<StorefrontPopup[]>([]);
   const [pages, setPages] = React.useState<StaticPage[]>([]);
   const [redirects, setRedirects] = React.useState<SlugRedirect[]>([]);
+
+  const [editingPopupId, setEditingPopupId] = React.useState<string | null>(null);
+  const [popupForm, setPopupForm] = React.useState({
+    title: "",
+    subtitle: "",
+    imageUrl: "",
+    ctaLabel: "Shop Now",
+    ctaUrl: "/collections/all",
+    couponCode: "",
+    triggerType: "delay" as StorefrontPopup["triggerType"],
+    triggerValue: "5",
+    frequency: "once_per_session" as StorefrontPopup["frequency"],
+    targetPage: "all" as StorefrontPopup["targetPage"],
+    startsAt: "",
+    endsAt: "",
+    isActive: true,
+  });
 
   // Form states
   const [menuForm, setMenuForm] = React.useState({
@@ -106,16 +144,18 @@ export default function AdminCmsPage() {
   const loadAll = React.useCallback(async () => {
     setError(null);
     try {
-      const [m, s, b, p, r] = await Promise.all([
+      const [m, s, b, pop, p, r] = await Promise.all([
         adminFetch<NavMenu[]>("/api/admin/cms/menus"),
         adminFetch<HeroSlide[]>("/api/admin/cms/hero-slides"),
         adminFetch<Banner[]>("/api/admin/cms/banners"),
+        adminFetch<StorefrontPopup[]>("/api/admin/cms/popups"),
         adminFetch<StaticPage[]>("/api/admin/cms/pages"),
         adminFetch<SlugRedirect[]>("/api/admin/cms/redirects"),
       ]);
       setMenus(m);
       setSlides(s);
       setBanners(b);
+      setPopups(pop);
       setPages(p);
       setRedirects(r);
     } catch (err) {
@@ -147,6 +187,7 @@ export default function AdminCmsPage() {
           { value: "menus", label: "Menus", count: menus.length },
           { value: "slides", label: "Hero Slides", count: slides.length },
           { value: "banners", label: "Banners", count: banners.length },
+          { value: "popups", label: "Popups", count: popups.length },
           { value: "pages", label: "Static Pages", count: pages.length },
           { value: "redirects", label: "301 Redirects", count: redirects.length },
         ]}
@@ -663,6 +704,430 @@ export default function AdminCmsPage() {
               )}
             </CardContent>
           </Card>
+        </div>
+      ) : null}
+
+      {tab === "popups" ? (
+        <div className="grid gap-6 lg:grid-cols-12">
+          {/* Create / Edit Popup Form */}
+          <Card className="lg:col-span-5">
+            <CardHeader>
+              <CardTitle>
+                {editingPopupId ? "Edit Storefront Popup" : "Create Storefront Popup"}
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <form
+                className="space-y-3"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void runAction(async () => {
+                    const payload = {
+                      title: popupForm.title,
+                      subtitle: popupForm.subtitle || null,
+                      imageUrl: popupForm.imageUrl || null,
+                      ctaLabel: popupForm.ctaLabel || null,
+                      ctaUrl: popupForm.ctaUrl || null,
+                      couponCode: popupForm.couponCode || null,
+                      triggerType: popupForm.triggerType,
+                      triggerValue: Number.parseInt(popupForm.triggerValue, 10) || 0,
+                      frequency: popupForm.frequency,
+                      targetPage: popupForm.targetPage,
+                      startsAt: popupForm.startsAt || null,
+                      endsAt: popupForm.endsAt || null,
+                      isActive: popupForm.isActive,
+                    };
+                    if (editingPopupId) {
+                      await adminFetch(`/api/admin/cms/popups/${editingPopupId}`, {
+                        method: "PATCH",
+                        body: JSON.stringify(payload),
+                      });
+                      toast.success("Popup updated.");
+                    } else {
+                      await adminFetch("/api/admin/cms/popups", {
+                        method: "POST",
+                        body: JSON.stringify(payload),
+                      });
+                      toast.success("Popup created.");
+                    }
+                    setEditingPopupId(null);
+                    setPopupForm({
+                      title: "",
+                      subtitle: "",
+                      imageUrl: "",
+                      ctaLabel: "Shop Now",
+                      ctaUrl: "/collections/all",
+                      couponCode: "",
+                      triggerType: "delay",
+                      triggerValue: "5",
+                      frequency: "once_per_session",
+                      targetPage: "all",
+                      startsAt: "",
+                      endsAt: "",
+                      isActive: true,
+                    });
+                  });
+                }}
+              >
+                <FloatingInput
+                  required
+                  label="Popup Headline * (e.g. Get 10% Off Your First Order)"
+                  value={popupForm.title}
+                  onChange={(e) =>
+                    setPopupForm({ ...popupForm, title: e.target.value })
+                  }
+                />
+                <Textarea
+                  className="min-h-[68px]"
+                  placeholder="Subtitle / offer copy (optional)"
+                  value={popupForm.subtitle}
+                  onChange={(e) =>
+                    setPopupForm({ ...popupForm, subtitle: e.target.value })
+                  }
+                />
+                <ImageUploader
+                  folder="popups"
+                  value={popupForm.imageUrl}
+                  onChange={(url) =>
+                    setPopupForm({ ...popupForm, imageUrl: url })
+                  }
+                  label="Popup Image (Optional, Auto WebP)"
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <FloatingInput
+                    label="Button Label"
+                    value={popupForm.ctaLabel}
+                    onChange={(e) =>
+                      setPopupForm({ ...popupForm, ctaLabel: e.target.value })
+                    }
+                  />
+                  <FloatingInput
+                    label="Button Link"
+                    value={popupForm.ctaUrl}
+                    onChange={(e) =>
+                      setPopupForm({ ...popupForm, ctaUrl: e.target.value })
+                    }
+                  />
+                </div>
+                <FloatingInput
+                  label="Highlight Coupon Code (Optional, e.g. WELCOME10)"
+                  className="font-mono uppercase"
+                  value={popupForm.couponCode}
+                  onChange={(e) =>
+                    setPopupForm({
+                      ...popupForm,
+                      couponCode: e.target.value.toUpperCase(),
+                    })
+                  }
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <Select
+                    className="h-10"
+                    value={popupForm.triggerType}
+                    onChange={(e) =>
+                      setPopupForm({
+                        ...popupForm,
+                        triggerType: e.target.value as StorefrontPopup["triggerType"],
+                      })
+                    }
+                  >
+                    <option value="delay">Time Delay (sec)</option>
+                    <option value="on_load">Immediate on Load</option>
+                    <option value="scroll">Scroll Depth (%)</option>
+                    <option value="exit_intent">Exit Intent</option>
+                  </Select>
+                  <FloatingInput
+                    type="number"
+                    min="0"
+                    max="300"
+                    label={
+                      popupForm.triggerType === "scroll"
+                        ? "Scroll %"
+                        : "Delay (sec)"
+                    }
+                    disabled={
+                      popupForm.triggerType === "on_load" ||
+                      popupForm.triggerType === "exit_intent"
+                    }
+                    value={popupForm.triggerValue}
+                    onChange={(e) =>
+                      setPopupForm({
+                        ...popupForm,
+                        triggerValue: e.target.value,
+                      })
+                    }
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <Select
+                    className="h-10"
+                    value={popupForm.frequency}
+                    onChange={(e) =>
+                      setPopupForm({
+                        ...popupForm,
+                        frequency: e.target.value as StorefrontPopup["frequency"],
+                      })
+                    }
+                  >
+                    <option value="once_per_session">Once per Session</option>
+                    <option value="once_per_day">Once per Day</option>
+                    <option value="always">Every Visit</option>
+                  </Select>
+                  <Select
+                    className="h-10"
+                    value={popupForm.targetPage}
+                    onChange={(e) =>
+                      setPopupForm({
+                        ...popupForm,
+                        targetPage: e.target.value as StorefrontPopup["targetPage"],
+                      })
+                    }
+                  >
+                    <option value="all">All Pages</option>
+                    <option value="home">Homepage Only</option>
+                    <option value="product">Product Pages</option>
+                    <option value="cart">Cart / Checkout</option>
+                  </Select>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="mb-1 block text-[11px] text-muted-foreground">
+                      Start Date
+                    </label>
+                    <Input
+                      type="date"
+                      value={popupForm.startsAt}
+                      onChange={(e) =>
+                        setPopupForm({ ...popupForm, startsAt: e.target.value })
+                      }
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] text-muted-foreground">
+                      End Date
+                    </label>
+                    <Input
+                      type="date"
+                      value={popupForm.endsAt}
+                      onChange={(e) =>
+                        setPopupForm({ ...popupForm, endsAt: e.target.value })
+                      }
+                    />
+                  </div>
+                </div>
+                <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <input
+                    type="checkbox"
+                    checked={popupForm.isActive}
+                    onChange={(e) =>
+                      setPopupForm({ ...popupForm, isActive: e.target.checked })
+                    }
+                  />
+                  Active on Storefront
+                </label>
+                <div className="flex gap-2">
+                  <Button type="submit" className="flex-1">
+                    {editingPopupId ? (
+                      "Save Changes"
+                    ) : (
+                      <>
+                        <Plus className="size-4" /> Create Popup
+                      </>
+                    )}
+                  </Button>
+                  {editingPopupId ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        setEditingPopupId(null);
+                        setPopupForm({
+                          title: "",
+                          subtitle: "",
+                          imageUrl: "",
+                          ctaLabel: "Shop Now",
+                          ctaUrl: "/collections/all",
+                          couponCode: "",
+                          triggerType: "delay",
+                          triggerValue: "5",
+                          frequency: "once_per_session",
+                          targetPage: "all",
+                          startsAt: "",
+                          endsAt: "",
+                          isActive: true,
+                        });
+                      }}
+                    >
+                      Cancel
+                    </Button>
+                  ) : null}
+                </div>
+              </form>
+            </CardContent>
+          </Card>
+
+          {/* Right Column: Live Popup Preview + Existing Popups */}
+          <div className="space-y-6 lg:col-span-7">
+            <Card>
+              <CardHeader>
+                <CardTitle>Live Modal Preview</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="flex items-center justify-center rounded-xl border border-dashed border-border bg-secondary/40 p-6">
+                  <div className="relative w-full max-w-sm overflow-hidden rounded-2xl border border-border bg-card shadow-xl">
+                    <span className="absolute top-2.5 right-2.5 flex size-6 items-center justify-center rounded-full bg-card/80 text-muted-foreground">
+                      <X className="size-3.5" />
+                    </span>
+                    {popupForm.imageUrl ? (
+                      /* eslint-disable-next-line @next/next/no-img-element */
+                      <img
+                        src={popupForm.imageUrl}
+                        alt="Popup preview"
+                        className="h-36 w-full object-cover"
+                      />
+                    ) : null}
+                    <div className="space-y-2.5 p-5 text-center">
+                      <p className="text-base font-semibold tracking-tight text-foreground">
+                        {popupForm.title || "Get 10% Off Your First Order"}
+                      </p>
+                      {popupForm.subtitle ? (
+                        <p className="text-xs leading-relaxed text-muted-foreground">
+                          {popupForm.subtitle}
+                        </p>
+                      ) : null}
+                      {popupForm.couponCode ? (
+                        <div className="mx-auto inline-block rounded-lg border border-dashed border-border bg-secondary/60 px-3 py-1 font-mono text-xs font-bold tracking-widest text-foreground">
+                          {popupForm.couponCode}
+                        </div>
+                      ) : null}
+                      {popupForm.ctaLabel ? (
+                        <div className="pt-1">
+                          <span className="inline-flex h-9 w-full items-center justify-center rounded-xl bg-primary px-4 text-xs font-medium text-primary-foreground">
+                            {popupForm.ctaLabel}
+                          </span>
+                        </div>
+                      ) : null}
+                    </div>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle>Configured Popups ({popups.length})</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-2.5">
+                {popups.length === 0 ? (
+                  <p className="py-6 text-center text-xs text-muted-foreground">
+                    No storefront popups yet. Create one on the left — active popups are served at{" "}
+                    <code>/api/v1/cms/popups</code>.
+                  </p>
+                ) : (
+                  popups.map((pop) => (
+                    <div
+                      key={pop.id}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-secondary/35 px-3.5 py-2.5 text-xs"
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        {pop.imageUrl ? (
+                          /* eslint-disable-next-line @next/next/no-img-element */
+                          <img
+                            src={pop.imageUrl}
+                            alt={pop.title}
+                            className="size-10 shrink-0 rounded-lg border border-border object-cover"
+                          />
+                        ) : null}
+                        <div className="min-w-0 space-y-1">
+                          <p className="truncate text-sm font-semibold text-foreground">
+                            {pop.title}
+                          </p>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Badge variant="secondary">
+                              {pop.triggerType === "delay"
+                                ? `Delay ${pop.triggerValue}s`
+                                : pop.triggerType === "scroll"
+                                  ? `Scroll ${pop.triggerValue}%`
+                                  : pop.triggerType.replace("_", " ")}
+                            </Badge>
+                            <Badge variant="secondary">
+                              {pop.frequency.replace(/_/g, " ")}
+                            </Badge>
+                            <Badge variant="secondary">
+                              Page: {pop.targetPage}
+                            </Badge>
+                            {pop.couponCode ? (
+                              <Badge variant="success">{pop.couponCode}</Badge>
+                            ) : null}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void runAction(async () => {
+                              await adminFetch(`/api/admin/cms/popups/${pop.id}`, {
+                                method: "PATCH",
+                                body: JSON.stringify({ isActive: !pop.isActive }),
+                              });
+                              toast.success(
+                                `Popup ${pop.isActive ? "paused" : "activated"}.`
+                              );
+                            })
+                          }
+                          className={`cursor-pointer rounded-full px-2 py-0.5 text-[10.5px] font-medium ${
+                            pop.isActive
+                              ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                              : "bg-secondary text-muted-foreground"
+                          }`}
+                        >
+                          {pop.isActive ? "Active" : "Paused"}
+                        </button>
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          title="Edit popup"
+                          onClick={() => {
+                            setEditingPopupId(pop.id);
+                            setPopupForm({
+                              title: pop.title,
+                              subtitle: pop.subtitle ?? "",
+                              imageUrl: pop.imageUrl ?? "",
+                              ctaLabel: pop.ctaLabel ?? "",
+                              ctaUrl: pop.ctaUrl ?? "",
+                              couponCode: pop.couponCode ?? "",
+                              triggerType: pop.triggerType,
+                              triggerValue: String(pop.triggerValue ?? 5),
+                              frequency: pop.frequency,
+                              targetPage: pop.targetPage,
+                              startsAt: pop.startsAt ? pop.startsAt.slice(0, 10) : "",
+                              endsAt: pop.endsAt ? pop.endsAt.slice(0, 10) : "",
+                              isActive: pop.isActive,
+                            });
+                          }}
+                        >
+                          <Pencil className="size-3.5 text-muted-foreground" />
+                        </Button>
+                        <ConfirmDeleteButton
+                          title="Delete popup"
+                          onConfirm={() =>
+                            void runAction(async () => {
+                              await adminFetch(`/api/admin/cms/popups/${pop.id}`, {
+                                method: "DELETE",
+                              });
+                              toast.success("Popup deleted.");
+                            })
+                          }
+                        />
+                      </div>
+                    </div>
+                  ))
+                )}
+              </CardContent>
+            </Card>
+          </div>
         </div>
       ) : null}
     </div>
