@@ -230,17 +230,140 @@ export async function getAnalyticsOverview(
     untilDateStr = until.toISOString().slice(0, 10);
   }
 
-  // 1. Funnel counts split by logged-in vs guest
-  const funnelResult = await db.execute(sql`
-    SELECT
-      event_type,
-      COUNT(*) FILTER (WHERE customer_id IS NOT NULL)::int AS logged_in_count,
-      COUNT(*) FILTER (WHERE customer_id IS NULL)::int AS guest_count,
-      COUNT(*)::int AS total_count
-    FROM analytics_events
-    WHERE created_at >= ${since} AND created_at <= ${until}
-    GROUP BY event_type
-  `);
+  // Run independent analytical queries in parallel
+  const [
+    funnelResult,
+    attributionResult,
+    productFunnelResult,
+    periodOrders,
+    periodAdSpend,
+    dailyTrendResult,
+    productCountRows,
+  ] = await Promise.all([
+    // 1. Funnel counts split by logged-in vs guest
+    db.execute(sql`
+      SELECT
+        event_type,
+        COUNT(*) FILTER (WHERE customer_id IS NOT NULL)::int AS logged_in_count,
+        COUNT(*) FILTER (WHERE customer_id IS NULL)::int AS guest_count,
+        COUNT(*)::int AS total_count
+      FROM analytics_events
+      WHERE created_at >= ${since} AND created_at <= ${until}
+      GROUP BY event_type
+    `),
+    // 2. Attributed Conversion Windows (7-day and 30-day after wishlist/cart/checkout -> purchase)
+    db.execute(sql`
+      WITH intents AS (
+        SELECT
+          COALESCE(customer_id::text, session_id) AS actor_key,
+          event_type,
+          MIN(created_at) AS first_intent_at
+        FROM analytics_events
+        WHERE event_type IN ('wishlist_add', 'cart_add', 'checkout_start')
+          AND created_at >= ${since} AND created_at <= ${until}
+        GROUP BY 1, 2
+      ),
+      purchases AS (
+        SELECT
+          COALESCE(customer_id::text, session_id) AS actor_key,
+          created_at AS purchased_at
+        FROM analytics_events
+        WHERE event_type = 'purchase'
+          AND created_at >= ${since} AND created_at <= ${until}
+      )
+      SELECT
+        i.event_type,
+        COUNT(DISTINCT i.actor_key)::int AS intent_actors,
+        COUNT(DISTINCT CASE
+          WHEN p.purchased_at >= i.first_intent_at
+           AND p.purchased_at <= i.first_intent_at + INTERVAL '7 days'
+          THEN i.actor_key END)::int AS converted_7d,
+        COUNT(DISTINCT CASE
+          WHEN p.purchased_at >= i.first_intent_at
+           AND p.purchased_at <= i.first_intent_at + INTERVAL '30 days'
+          THEN i.actor_key END)::int AS converted_30d
+      FROM intents i
+      LEFT JOIN purchases p ON p.actor_key = i.actor_key
+      GROUP BY i.event_type
+    `),
+    // 3. Product-level funnel breakdown (top 20 products)
+    db.execute(sql`
+      SELECT
+        e.product_id,
+        p.title AS product_title,
+        COUNT(*) FILTER (WHERE e.event_type = 'product_impression')::int AS impressions,
+        COUNT(*) FILTER (WHERE e.event_type = 'product_view')::int AS views,
+        COUNT(*) FILTER (WHERE e.event_type = 'wishlist_add')::int AS wishlists,
+        COUNT(*) FILTER (WHERE e.event_type = 'cart_add')::int AS cart_adds,
+        COUNT(*) FILTER (WHERE e.event_type = 'purchase')::int AS purchases
+      FROM analytics_events e
+      INNER JOIN products p ON p.id = e.product_id
+      WHERE e.created_at >= ${since} AND e.created_at <= ${until} AND e.product_id IS NOT NULL
+      GROUP BY e.product_id, p.title
+      ORDER BY views DESC, impressions DESC
+      LIMIT 20
+    `),
+    // 4a. Period orders
+    db
+      .select()
+      .from(orders)
+      .where(
+        and(
+          gte(orders.createdAt, since),
+          sql`${orders.createdAt} <= ${until}`
+        )
+      ),
+    // 4b. Period ad spend
+    db
+      .select()
+      .from(adSpendLogs)
+      .where(
+        and(
+          gte(adSpendLogs.spendDate, sinceDateStr),
+          sql`${adSpendLogs.spendDate} <= ${untilDateStr}`
+        )
+      ),
+    // 5. Daily time-series trend across the selected period (index-friendly range filter first)
+    db.execute(sql`
+      WITH days AS (
+        SELECT generate_series(
+          ${sinceDateStr}::date,
+          ${untilDateStr}::date,
+          INTERVAL '1 day'
+        )::date AS day
+      ),
+      daily_events AS (
+        SELECT
+          created_at::date AS day,
+          COUNT(*) FILTER (WHERE event_type = 'product_impression')::int AS impressions,
+          COUNT(*) FILTER (WHERE event_type = 'product_view')::int AS views,
+          COUNT(*) FILTER (WHERE event_type = 'wishlist_add')::int AS wishlists,
+          COUNT(*) FILTER (WHERE event_type = 'cart_add')::int AS cart_adds,
+          COUNT(*) FILTER (WHERE event_type = 'checkout_start')::int AS checkout_starts,
+          COUNT(*) FILTER (WHERE event_type = 'purchase')::int AS purchases,
+          COUNT(*) FILTER (WHERE customer_id IS NOT NULL)::int AS logged_in_events,
+          COUNT(*) FILTER (WHERE customer_id IS NULL)::int AS guest_events
+        FROM analytics_events
+        WHERE created_at >= ${since} AND created_at <= ${until}
+        GROUP BY 1
+      )
+      SELECT
+        to_char(d.day, 'YYYY-MM-DD') AS date,
+        COALESCE(de.impressions, 0)::int AS impressions,
+        COALESCE(de.views, 0)::int AS views,
+        COALESCE(de.wishlists, 0)::int AS wishlists,
+        COALESCE(de.cart_adds, 0)::int AS cart_adds,
+        COALESCE(de.checkout_starts, 0)::int AS checkout_starts,
+        COALESCE(de.purchases, 0)::int AS purchases,
+        COALESCE(de.logged_in_events, 0)::int AS logged_in_events,
+        COALESCE(de.guest_events, 0)::int AS guest_events
+      FROM days d
+      LEFT JOIN daily_events de ON de.day = d.day
+      ORDER BY d.day ASC
+    `),
+    // 6. Active product count
+    db.select({ count: sql<number>`count(*)::int` }).from(products),
+  ]);
 
   const funnelMap = new Map<
     string,
@@ -259,6 +382,7 @@ export async function getAnalyticsOverview(
     });
   }
 
+  // 2. Attributed Conversion Windows & 3. Product-level funnel already fetched in Promise.all above
   const funnel = FUNNEL_STAGES.map((stage, idx) => {
     const counts = funnelMap.get(stage) ?? { loggedIn: 0, guest: 0, total: 0 };
     const prevStage = idx > 0 ? FUNNEL_STAGES[idx - 1] : null;
@@ -282,42 +406,6 @@ export async function getAnalyticsOverview(
     };
   });
 
-  // 2. Attributed Conversion Windows (7-day and 30-day after wishlist/cart/checkout -> purchase)
-  const attributionResult = await db.execute(sql`
-    WITH intents AS (
-      SELECT
-        COALESCE(customer_id::text, session_id) AS actor_key,
-        event_type,
-        MIN(created_at) AS first_intent_at
-      FROM analytics_events
-      WHERE event_type IN ('wishlist_add', 'cart_add', 'checkout_start')
-        AND created_at >= ${since} AND created_at <= ${until}
-      GROUP BY 1, 2
-    ),
-    purchases AS (
-      SELECT
-        COALESCE(customer_id::text, session_id) AS actor_key,
-        created_at AS purchased_at
-      FROM analytics_events
-      WHERE event_type = 'purchase'
-        AND created_at >= ${since} AND created_at <= ${until}
-    )
-    SELECT
-      i.event_type,
-      COUNT(DISTINCT i.actor_key)::int AS intent_actors,
-      COUNT(DISTINCT CASE
-        WHEN p.purchased_at >= i.first_intent_at
-         AND p.purchased_at <= i.first_intent_at + INTERVAL '7 days'
-        THEN i.actor_key END)::int AS converted_7d,
-      COUNT(DISTINCT CASE
-        WHEN p.purchased_at >= i.first_intent_at
-         AND p.purchased_at <= i.first_intent_at + INTERVAL '30 days'
-        THEN i.actor_key END)::int AS converted_30d
-    FROM intents i
-    LEFT JOIN purchases p ON p.actor_key = i.actor_key
-    GROUP BY i.event_type
-  `);
-
   const attributedWindows = (
     attributionResult.rows as Array<{
       event_type: string;
@@ -340,23 +428,7 @@ export async function getAnalyticsOverview(
         : 0,
   }));
 
-  // 3. Product-level funnel breakdown (top 20 products)
-  const productFunnelResult = await db.execute(sql`
-    SELECT
-      e.product_id,
-      p.title AS product_title,
-      COUNT(*) FILTER (WHERE e.event_type = 'product_impression')::int AS impressions,
-      COUNT(*) FILTER (WHERE e.event_type = 'product_view')::int AS views,
-      COUNT(*) FILTER (WHERE e.event_type = 'wishlist_add')::int AS wishlists,
-      COUNT(*) FILTER (WHERE e.event_type = 'cart_add')::int AS cart_adds,
-      COUNT(*) FILTER (WHERE e.event_type = 'purchase')::int AS purchases
-    FROM analytics_events e
-    INNER JOIN products p ON p.id = e.product_id
-    WHERE e.created_at >= ${since} AND e.product_id IS NOT NULL
-    GROUP BY e.product_id, p.title
-    ORDER BY views DESC, impressions DESC
-    LIMIT 20
-  `);
+  // Product-level funnel breakdown already fetched in Promise.all above
 
   const productFunnel = (
     productFunnelResult.rows as Array<{
@@ -383,36 +455,42 @@ export async function getAnalyticsOverview(
   }));
 
   // 4. Profitability Math (Revenue - COGS - Delivery Loss - Ad Spend)
-  const periodOrders = await db
-    .select()
-    .from(orders)
-    .where(
-      and(
-        gte(orders.createdAt, since),
-        sql`${orders.createdAt} <= ${until}`
-      )
-    );
-
   const validOrders = periodOrders.filter((o) => o.orderStatus !== "cancelled");
   const validOrderIds = validOrders.map((o) => o.id);
 
-  const periodOrderItems =
+  // Exclude returned orders from COGS
+  const returnedOrderIds = new Set(
+    validOrders
+      .filter(
+        (o) =>
+          o.orderStatus === "returned" ||
+          o.orderStatus === "pending_restock_inspection"
+      )
+      .map((o) => o.id)
+  );
+  const nonReturnedOrderIds = validOrders
+    .filter((o) => !returnedOrderIds.has(o.id))
+    .map((o) => o.id);
+
+  const [periodOrderItems, completedRefunds] = await Promise.all([
     validOrderIds.length > 0
-      ? await db
+      ? db
           .select()
           .from(orderItems)
           .where(inArray(orderItems.orderId, validOrderIds))
-      : [];
-
-  const periodAdSpend = await db
-    .select()
-    .from(adSpendLogs)
-    .where(
-      and(
-        gte(adSpendLogs.spendDate, sinceDateStr),
-        sql`${adSpendLogs.spendDate} <= ${untilDateStr}`
-      )
-    );
+      : Promise.resolve([]),
+    nonReturnedOrderIds.length > 0
+      ? db
+          .select({ refundAmount: returnRequests.refundAmount })
+          .from(returnRequests)
+          .where(
+            and(
+              inArray(returnRequests.orderId, nonReturnedOrderIds),
+              eq(returnRequests.status, "completed")
+            )
+          )
+      : Promise.resolve([]),
+  ]);
 
   let grossRevenue = 0;
   let discounts = 0;
@@ -458,39 +536,11 @@ export async function getAnalyticsOverview(
     }
   }
 
-  // Exclude returned orders from COGS
-  const returnedOrderIds = new Set(
-    validOrders
-      .filter(
-        (o) =>
-          o.orderStatus === "returned" ||
-          o.orderStatus === "pending_restock_inspection"
-      )
-      .map((o) => o.id)
-  );
-
   let cogs = 0;
   for (const item of periodOrderItems) {
     if (returnedOrderIds.has(item.orderId)) continue;
     cogs += Number.parseFloat(item.costPriceSnapshot) * item.quantity;
   }
-
-  // Subtract completed partial refunds on non-returned orders (Shopify / Triple Whale standard)
-  const nonReturnedOrderIds = validOrders
-    .filter((o) => !returnedOrderIds.has(o.id))
-    .map((o) => o.id);
-  const completedRefunds =
-    nonReturnedOrderIds.length > 0
-      ? await db
-          .select({ refundAmount: returnRequests.refundAmount })
-          .from(returnRequests)
-          .where(
-            and(
-              inArray(returnRequests.orderId, nonReturnedOrderIds),
-              eq(returnRequests.status, "completed")
-            )
-          )
-      : [];
 
   let partialRefunds = 0;
   for (const r of completedRefunds) {
@@ -533,31 +583,6 @@ export async function getAnalyticsOverview(
     };
   });
 
-  // 5. Daily time-series trend across the selected period (for day-by-day improvement graph)
-  const dailyTrendResult = await db.execute(sql`
-    WITH days AS (
-      SELECT generate_series(
-        ${sinceDateStr}::date,
-        ${untilDateStr}::date,
-        INTERVAL '1 day'
-      )::date AS day
-    )
-    SELECT
-      to_char(d.day, 'YYYY-MM-DD') AS date,
-      COUNT(e.id) FILTER (WHERE e.event_type = 'product_impression')::int AS impressions,
-      COUNT(e.id) FILTER (WHERE e.event_type = 'product_view')::int AS views,
-      COUNT(e.id) FILTER (WHERE e.event_type = 'wishlist_add')::int AS wishlists,
-      COUNT(e.id) FILTER (WHERE e.event_type = 'cart_add')::int AS cart_adds,
-      COUNT(e.id) FILTER (WHERE e.event_type = 'checkout_start')::int AS checkout_starts,
-      COUNT(e.id) FILTER (WHERE e.event_type = 'purchase')::int AS purchases,
-      COUNT(e.id) FILTER (WHERE e.customer_id IS NOT NULL)::int AS logged_in_events,
-      COUNT(e.id) FILTER (WHERE e.customer_id IS NULL)::int AS guest_events
-    FROM days d
-    LEFT JOIN analytics_events e ON e.created_at::date = d.day
-    GROUP BY d.day
-    ORDER BY d.day ASC
-  `);
-
   const dailyTrend = (
     dailyTrendResult.rows as Array<{
       date: string;
@@ -581,11 +606,6 @@ export async function getAnalyticsOverview(
     loggedInEvents: Number(r.logged_in_events),
     guestEvents: Number(r.guest_events),
   }));
-
-  // Also return active product count for context
-  const productCountRows = await db
-    .select({ count: sql<number>`count(*)::int` })
-    .from(products);
 
   return {
     periodDays: safeDays,

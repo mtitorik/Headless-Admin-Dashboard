@@ -78,16 +78,29 @@ export async function listAdminReturnRequests() {
   if (requests.length === 0) return [];
   const ids = requests.map((r) => r.request.id);
 
-  const [items, proofs] = await Promise.all([
+  const [itemRows, proofs] = await Promise.all([
     db
-      .select()
+      .select({
+        item: returnItems,
+        productTitle: orderItems.productTitleSnapshot,
+        variantLabel: orderItems.variantLabelSnapshot,
+        sku: orderItems.skuSnapshot,
+      })
       .from(returnItems)
+      .leftJoin(orderItems, eq(returnItems.orderItemId, orderItems.id))
       .where(inArray(returnItems.returnRequestId, ids)),
     db
       .select()
       .from(returnProofs)
       .where(inArray(returnProofs.returnRequestId, ids)),
   ]);
+
+  const items = itemRows.map((row) => ({
+    ...row.item,
+    productTitle: row.productTitle ?? "Order Item",
+    variantLabel: row.variantLabel ?? null,
+    sku: row.sku ?? null,
+  }));
 
   return requests.map((r) => ({
     ...r.request,

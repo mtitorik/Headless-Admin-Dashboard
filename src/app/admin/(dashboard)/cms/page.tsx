@@ -138,14 +138,7 @@ export default function AdminCmsPage() {
   }
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-foreground">Typed CMS</h1>
-        <p className="text-[13.5px] text-muted-foreground">
-          Manage storefront navigation menus, scheduled hero slides, slot banners, static pages, and 301 SEO redirects.
-        </p>
-      </div>
-
+    <div className="space-y-5">
       <SegmentedTabs
         layoutId="cms-tabs"
         value={tab}

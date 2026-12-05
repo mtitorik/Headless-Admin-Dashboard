@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   BarChart3,
   FileText,
@@ -31,9 +31,10 @@ import { CommandPalette } from "@/components/admin/command-palette";
 interface NavItem {
   href: string;
   matchPath: string;
+  matchTabs?: string[];
   label: string;
   icon: React.ComponentType<{ className?: string }>;
-  badgeKey?: "unbookedOrders" | "pendingReturns";
+  badgeKey?: "unbookedOrders" | "pendingReturns" | "pendingReviews";
 }
 
 interface NavGroup {
@@ -73,20 +74,24 @@ const NAV_GROUPS: NavGroup[] = [
       {
         href: "/admin/catalog?tab=products",
         matchPath: "/admin/catalog",
+        matchTabs: ["products", "bulk", ""],
         label: "Products & Variants",
         icon: Package,
       },
       {
         href: "/admin/catalog?tab=categories",
-        matchPath: "/admin/catalog?tab=categories",
+        matchPath: "/admin/catalog",
+        matchTabs: ["categories", "brands"],
         label: "Categories & Brands",
         icon: FolderTree,
       },
       {
         href: "/admin/catalog?tab=reviews",
-        matchPath: "/admin/catalog?tab=reviews",
+        matchPath: "/admin/catalog",
+        matchTabs: ["reviews"],
         label: "Reviews",
         icon: Star,
+        badgeKey: "pendingReviews",
       },
     ],
   },
@@ -133,21 +138,26 @@ const NAV_GROUPS: NavGroup[] = [
 ];
 
 const PAGE_TITLES: Record<string, string> = {
-  "/admin": "Command Center",
-  "/admin/orders": "Orders & 1-Click Dispatch",
-  "/admin/returns": "Returns, Proof Review & Exchanges",
-  "/admin/catalog": "Catalog & Dynamic Variants",
-  "/admin/wallets": "Phone-Linked Wallets",
-  "/admin/cms": "Storefront Typed CMS",
-  "/admin/analytics": "Analytics & Net Profit",
-  "/admin/settings": "Store Settings & 2FA",
-  "/admin/audit-logs": "Staff & Audit Trail",
+  "/admin": "Overview",
+  "/admin/orders": "Orders",
+  "/admin/returns": "Returns",
+  "/admin/catalog": "Catalog",
+  "/admin/wallets": "Wallets",
+  "/admin/cms": "CMS",
+  "/admin/analytics": "Analytics",
+  "/admin/settings": "Settings",
+  "/admin/audit-logs": "Audit Log",
 };
 
 export function AdminShell({
   user,
   storeName = "Headless Commerce",
-  liveCounts = { unbookedOrders: 0, pendingReturns: 0, activeStockLocks: 0 },
+  liveCounts = {
+    unbookedOrders: 0,
+    pendingReturns: 0,
+    pendingReviews: 0,
+    activeStockLocks: 0,
+  },
   children,
 }: {
   user: { name: string; email: string; roleName: string; totpEnabled: boolean };
@@ -155,11 +165,14 @@ export function AdminShell({
   liveCounts?: {
     unbookedOrders: number;
     pendingReturns: number;
+    pendingReviews: number;
     activeStockLocks: number;
   };
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const currentTab = searchParams.get("tab") ?? "";
   const router = useRouter();
 
   const [collapsed, setCollapsed] = React.useState(false);
@@ -273,7 +286,10 @@ export function AdminShell({
                 const active =
                   item.matchPath === "/admin"
                     ? pathname === "/admin"
-                    : pathname === item.matchPath;
+                    : item.matchTabs
+                      ? pathname === item.matchPath &&
+                        item.matchTabs.includes(currentTab)
+                      : pathname === item.matchPath;
                 const badgeVal = item.badgeKey ? liveCounts[item.badgeKey] : 0;
 
                 return (

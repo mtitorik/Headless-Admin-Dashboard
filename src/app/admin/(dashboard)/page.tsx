@@ -111,7 +111,7 @@ export default function AdminCommandCenterPage() {
     Math.abs(netProfitNum)
   );
 
-  const funnelValues = (data?.analytics.funnel ?? []).map((step) => ({
+  const funnelRawCounts = (data?.analytics.funnel ?? []).map((step) => ({
     stage: step.stage,
     count:
       funnelAudience === "logged_in"
@@ -119,23 +119,25 @@ export default function AdminCommandCenterPage() {
         : funnelAudience === "guest"
           ? step.guestCount
           : step.totalCount,
-    conv: step.stepConversionPct,
   }));
+  const funnelValues = funnelRawCounts.map((step, idx) => {
+    const prev = idx === 0 ? step.count : funnelRawCounts[idx - 1]!.count;
+    const conv =
+      idx === 0
+        ? step.count > 0
+          ? 100
+          : 0
+        : prev > 0
+          ? Math.round((step.count / prev) * 1000) / 10
+          : 0;
+    return { ...step, conv };
+  });
   const maxFunnel = Math.max(1, ...funnelValues.map((f) => f.count));
 
   return (
     <div className="space-y-5">
       {/* Top Control Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-foreground">
-            {data?.store.storeName ?? "Command Center"}
-          </h1>
-          <p className="text-[13.5px] text-muted-foreground">
-            Live profitability, stock reservations, funnel health, and priority warehouse actions.
-          </p>
-        </div>
-
+      <div className="flex flex-wrap items-center justify-end gap-3">
         <SegmentedTabs
           layoutId="command-center-range"
           value={days}
@@ -220,7 +222,7 @@ export default function AdminCommandCenterPage() {
                 Revenue vs. Net Profit Breakdown
               </h2>
               <p className="text-xs text-muted-foreground">
-                Live financial waterfall from snapshotted COGS, courier losses, and ad spend
+                Live financial waterfall from snapshotted product costs, shipping losses, and ad spend
               </p>
             </div>
             <Link
@@ -259,7 +261,7 @@ export default function AdminCommandCenterPage() {
               },
               {
                 label: "Net Profit",
-                val: Math.max(0, netProfitNum),
+                val: Math.abs(netProfitNum),
                 formatted: `${sym}${p?.netProfit ?? "0.00"}`,
                 bar: netProfitNum >= 0 ? "bg-emerald-600" : "bg-rose-600",
               },
@@ -401,13 +403,13 @@ export default function AdminCommandCenterPage() {
               {
                 label: "Confirmed orders ready for 1-click courier booking",
                 count: ops?.unbookedOrders ?? 0,
-                href: "/admin/orders",
+                href: "/admin/orders?status=confirmed",
                 tone: (ops?.unbookedOrders ?? 0) > 0 ? "info" : "neutral",
               },
               {
                 label: "RTO orders awaiting manual restock inspection",
                 count: ops?.pendingRto ?? 0,
-                href: "/admin/orders",
+                href: "/admin/orders?status=pending_restock_inspection",
                 tone: (ops?.pendingRto ?? 0) > 0 ? "warning" : "neutral",
               },
               {

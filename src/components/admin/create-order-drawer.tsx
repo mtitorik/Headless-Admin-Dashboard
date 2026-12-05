@@ -39,8 +39,8 @@ interface CartLine {
 }
 
 interface WalletPreview {
-  storeCreditBalance: string;
-  coinsBalance: number;
+  creditBalance: string;
+  coinBalance: number;
 }
 
 export interface CreatedManualOrder {
@@ -133,12 +133,15 @@ export function CreateOrderDrawer({
       return;
     }
     const timer = setTimeout(() => {
-      adminFetch<{ wallet?: WalletPreview }>(
+      adminFetch<WalletPreview>(
         `/api/admin/wallets/${encodeURIComponent(trimmed)}`
       )
         .then((res) => {
-          if (res.wallet) setWalletPreview(res.wallet);
-          else setWalletPreview(null);
+          if (res && typeof res.creditBalance === "string") {
+            setWalletPreview(res);
+          } else {
+            setWalletPreview(null);
+          }
         })
         .catch(() => setWalletPreview(null));
     }, 350);
@@ -330,8 +333,8 @@ export function CreateOrderDrawer({
               <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
                 <Wallet className="size-3" />
                 Credit: {sym}
-                {walletPreview.storeCreditBalance} · Coins:{" "}
-                {walletPreview.coinsBalance}
+                {walletPreview.creditBalance} · Coins:{" "}
+                {walletPreview.coinBalance}
               </span>
             ) : null}
           </div>

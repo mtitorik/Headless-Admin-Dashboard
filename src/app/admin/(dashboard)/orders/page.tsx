@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import {
   ChevronLeft,
   ChevronRight,
@@ -72,10 +73,38 @@ type OrderTab =
 
 const PAGE_SIZE = 20;
 
+const VALID_ORDER_TABS: OrderTab[] = [
+  "all",
+  "pending_delivery_fee",
+  "confirmed",
+  "shipped",
+  "delivered",
+  "pending_restock_inspection",
+  "cancelled",
+];
+
 export default function AdminOrdersPage() {
+  const searchParams = useSearchParams();
+  const urlQ = searchParams.get("q") ?? "";
+  const urlStatus = searchParams.get("status");
+
   const [allOrders, setAllOrders] = React.useState<AdminOrder[]>([]);
-  const [statusTab, setStatusTab] = React.useState<OrderTab>("all");
-  const [search, setSearch] = React.useState("");
+  const [statusTab, setStatusTab] = React.useState<OrderTab>(
+    urlStatus && VALID_ORDER_TABS.includes(urlStatus as OrderTab)
+      ? (urlStatus as OrderTab)
+      : "all"
+  );
+  const [search, setSearch] = React.useState(urlQ);
+
+  React.useEffect(() => {
+    if (urlQ) setSearch(urlQ);
+  }, [urlQ]);
+
+  React.useEffect(() => {
+    if (urlStatus && VALID_ORDER_TABS.includes(urlStatus as OrderTab)) {
+      setStatusTab(urlStatus as OrderTab);
+    }
+  }, [urlStatus]);
   const [page, setPage] = React.useState(1);
   const [selectedIds, setSelectedIds] = React.useState<string[]>([]);
   const [courierProvider, setCourierProvider] = React.useState("steadfast");
@@ -208,34 +237,7 @@ export default function AdminOrdersPage() {
 
   return (
     <div className="space-y-5 pb-20">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-foreground">
-            Orders &amp; 1-Click Dispatch
-          </h1>
-          <p className="text-[13.5px] text-muted-foreground">
-            Inspect complete Order Status Receipts, book couriers in bulk, and confirm RTO restock inspections.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <Select
-            className="w-36"
-            value={courierProvider}
-            onChange={(e) => setCourierProvider(e.target.value)}
-          >
-            <option value="steadfast">Steadfast</option>
-            <option value="pathao">Pathao</option>
-            <option value="redx">RedX</option>
-            <option value="mock">Mock Courier</option>
-          </Select>
-          <Button size="sm" onClick={() => setCreateOpen(true)}>
-            <Plus className="size-3.5" /> Create Order
-          </Button>
-        </div>
-      </div>
-
-      {/* Top Filter Bar: Segmented Status Pills + Search */}
+      {/* Top Filter & Actions Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <SegmentedTabs
           layoutId="orders-status-tabs"
@@ -276,14 +278,29 @@ export default function AdminOrdersPage() {
           ]}
         />
 
-        <div className="relative w-full sm:w-64">
-          <Search className="pointer-events-none absolute top-2.5 left-3 size-4 text-muted-foreground" />
-          <Input
-            className="pl-9"
-            placeholder="Filter order #, phone, name..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative w-full sm:w-56">
+            <Search className="pointer-events-none absolute top-2.5 left-3 size-4 text-muted-foreground" />
+            <Input
+              className="pl-9"
+              placeholder="Filter order #, phone, name..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
+          <Select
+            className="w-32"
+            value={courierProvider}
+            onChange={(e) => setCourierProvider(e.target.value)}
+          >
+            <option value="steadfast">Steadfast</option>
+            <option value="pathao">Pathao</option>
+            <option value="redx">RedX</option>
+            <option value="mock">Mock Courier</option>
+          </Select>
+          <Button size="sm" onClick={() => setCreateOpen(true)}>
+            <Plus className="size-3.5" /> Create Order
+          </Button>
         </div>
       </div>
 

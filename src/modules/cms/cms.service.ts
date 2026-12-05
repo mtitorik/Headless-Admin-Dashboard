@@ -32,7 +32,17 @@ export interface AuditContext {
 
 // ---------- Store Settings ----------
 
+const STORE_SETTINGS_TTL_MS = 30_000;
+let cachedStoreSettings: {
+  value: typeof storeSettings.$inferSelect;
+  expiresAt: number;
+} | null = null;
+
 export async function getStoreSettings() {
+  if (cachedStoreSettings && cachedStoreSettings.expiresAt > Date.now()) {
+    return cachedStoreSettings.value;
+  }
+
   const [settings] = await db
     .select()
     .from(storeSettings)
@@ -44,8 +54,16 @@ export async function getStoreSettings() {
       .insert(storeSettings)
       .values({ singletonKey: "default" })
       .returning();
+    cachedStoreSettings = {
+      value: created!,
+      expiresAt: Date.now() + STORE_SETTINGS_TTL_MS,
+    };
     return created!;
   }
+  cachedStoreSettings = {
+    value: settings,
+    expiresAt: Date.now() + STORE_SETTINGS_TTL_MS,
+  };
   return settings;
 }
 
@@ -84,6 +102,10 @@ export async function updateStoreSettings(
       ipAddress: ctx.ipAddress ?? null,
     });
 
+    cachedStoreSettings = {
+      value: after!,
+      expiresAt: Date.now() + STORE_SETTINGS_TTL_MS,
+    };
     return after!;
   });
 }

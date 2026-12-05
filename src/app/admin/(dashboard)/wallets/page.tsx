@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useSearchParams } from "next/navigation";
 import { Coins, Search, UserCheck, Wallet } from "lucide-react";
 import { adminFetch } from "@/lib/admin-client";
 import { Button } from "@/components/ui/button";
@@ -43,6 +44,8 @@ interface WalletLookupDetail {
 }
 
 export default function AdminWalletsPage() {
+  const searchParams = useSearchParams();
+  const urlPhone = searchParams.get("phone") ?? "";
   const [wallets, setWallets] = React.useState<WalletRow[]>([]);
   const [lookupPhone, setLookupPhone] = React.useState("");
   const [selectedWallet, setSelectedWallet] =
@@ -88,6 +91,12 @@ export default function AdminWalletsPage() {
     }
   }, []);
 
+  React.useEffect(() => {
+    if (urlPhone.trim()) {
+      void inspectPhone(urlPhone);
+    }
+  }, [urlPhone, inspectPhone]);
+
   async function handleAdjust(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
@@ -113,15 +122,6 @@ export default function AdminWalletsPage() {
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-foreground">
-          Phone-Linked Wallets
-        </h1>
-        <p className="text-[13.5px] text-muted-foreground">
-          Search any normalized phone number to inspect Store Credit, Loyalty Coins, and the append-only wallet ledger.
-        </p>
-      </div>
-
       {/* Hero Phone Lookup Bar */}
       <form
         onSubmit={(e) => {

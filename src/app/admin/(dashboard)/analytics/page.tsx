@@ -260,15 +260,7 @@ export default function AdminAnalyticsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-foreground">
-            Anti-Bot Funnel &amp; Net Profit Analytics
-          </h1>
-          <p className="text-[13.5px] text-muted-foreground">
-            Bot-filtered storefront funnel, logged-in vs. guest retention, and Net Profit (Sales − Product Cost − Shipping Loss − Marketing &amp; Ads).
-          </p>
-        </div>
+      <div className="flex flex-wrap items-center justify-end gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <SegmentedTabs
             layoutId="analytics-date-range"

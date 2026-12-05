@@ -63,6 +63,18 @@ export function CommandPalette({
 
   React.useEffect(() => {
     if (!open) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, onClose]);
+
+  React.useEffect(() => {
+    if (!open) return;
     const trimmed = query.trim();
     if (trimmed.length < 2) {
       setResults(null);
@@ -173,7 +185,11 @@ export function CommandPalette({
                         <button
                           key={p.sku}
                           type="button"
-                          onClick={() => navigate("/admin/catalog?tab=products")}
+                          onClick={() =>
+                            navigate(
+                              `/admin/catalog?tab=products&q=${encodeURIComponent(p.sku)}`
+                            )
+                          }
                           className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left hover:bg-secondary cursor-pointer"
                         >
                           <span className="flex items-center gap-2">

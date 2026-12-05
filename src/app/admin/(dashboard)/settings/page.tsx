@@ -55,7 +55,17 @@ export default function AdminSettingsPage() {
     try {
       const updated = await adminFetch<StoreSettings>("/api/admin/settings", {
         method: "PUT",
-        body: JSON.stringify(settings),
+        body: JSON.stringify({
+          storeName: settings.storeName,
+          currencyCode: settings.currencyCode,
+          currencySymbol: settings.currencySymbol,
+          stockReservationMinutes: settings.stockReservationMinutes,
+          requirePrepaidDeliveryFee: settings.requirePrepaidDeliveryFee,
+          refundsEnabled: settings.refundsEnabled,
+          returnWindowDays: settings.returnWindowDays,
+          coinsPerCurrencyUnit: settings.coinsPerCurrencyUnit,
+          coinRedemptionValue: settings.coinRedemptionValue,
+        }),
       });
       setSettings(updated);
       setMessage("Store settings updated and logged to audit trail.");
@@ -111,16 +121,7 @@ export default function AdminSettingsPage() {
   }
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-foreground">
-          Store Settings &amp; 2FA Security
-        </h1>
-        <p className="text-[13.5px] text-muted-foreground">
-          Configure single-tenant checkout rules, return windows, loyalty coins, and optional TOTP 2FA.
-        </p>
-      </div>
-
+    <div className="space-y-5">
       {message ? (
         <div className="rounded-2xl border border-emerald-500/25 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
           {message}
@@ -299,9 +300,22 @@ export default function AdminSettingsPage() {
                   value={totpCode}
                   onChange={(e) => setTotpCode(e.target.value)}
                 />
-                <Button type="submit" size="sm" className="w-full">
-                  Verify &amp; Enable 2FA
-                </Button>
+                <div className="flex gap-2">
+                  <Button type="submit" size="sm" className="flex-1">
+                    Verify &amp; Enable 2FA
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setTotpSetup(null);
+                      setTotpCode("");
+                    }}
+                  >
+                    Cancel
+                  </Button>
+                </div>
               </form>
             ) : (
               <>

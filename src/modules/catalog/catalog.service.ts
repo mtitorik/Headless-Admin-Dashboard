@@ -5,6 +5,7 @@ import {
   brands,
   categories,
   inventoryLevels,
+  orderItems,
   productOptions,
   productReviews,
   products,
@@ -34,6 +35,24 @@ export interface CatalogAuditContext {
   ipAddress?: string;
 }
 
+function isPgCode(err: unknown, code: string): boolean {
+  if (!err || typeof err !== "object") return false;
+  const e = err as { code?: string; cause?: { code?: string } };
+  return e.code === code || e.cause?.code === code;
+}
+
+function wrapCatalogDbError(err: unknown, duplicateLabel: string): never {
+  if (err instanceof AppError) throw err;
+  if (isPgCode(err, "23505")) {
+    throw new AppError(
+      `${duplicateLabel} already exists. Please use a unique name or SKU.`,
+      409,
+      "DUPLICATE_ENTRY"
+    );
+  }
+  throw err;
+}
+
 // ---------- Categories ----------
 
 export async function listCategories(onlyActive = false) {
@@ -51,23 +70,27 @@ export async function createCategory(
   const slug = slugify(input.slug ?? input.name);
   if (!slug) throw new AppError("Invalid category slug", 400, "INVALID_SLUG");
 
-  return withTransaction(async (tx) => {
-    const [created] = await tx
-      .insert(categories)
-      .values({ ...input, slug })
-      .returning();
+  try {
+    return await withTransaction(async (tx) => {
+      const [created] = await tx
+        .insert(categories)
+        .values({ ...input, slug })
+        .returning();
 
-    await writeAuditLog(tx, {
-      actorType: "staff",
-      actorId: ctx.staffUserId,
-      action: "CATEGORY_CREATED",
-      entityType: "category",
-      entityId: created!.id,
-      afterJson: created as unknown as Record<string, unknown>,
-      ipAddress: ctx.ipAddress ?? null,
+      await writeAuditLog(tx, {
+        actorType: "staff",
+        actorId: ctx.staffUserId,
+        action: "CATEGORY_CREATED",
+        entityType: "category",
+        entityId: created!.id,
+        afterJson: created as unknown as Record<string, unknown>,
+        ipAddress: ctx.ipAddress ?? null,
+      });
+      return created!;
     });
-    return created!;
-  });
+  } catch (err) {
+    wrapCatalogDbError(err, "A category with this name/slug");
+  }
 }
 
 export async function updateCategory(
@@ -124,6 +147,25 @@ export async function updateCategory(
 
 export async function deleteCategory(id: string, ctx: CatalogAuditContext) {
   return withTransaction(async (tx) => {
+    const [childCats, assignedProducts] = await Promise.all([
+      tx
+        .select({ id: categories.id })
+        .from(categories)
+        .where(eq(categories.parentId, id)),
+      tx
+        .select({ id: products.id })
+        .from(products)
+        .where(eq(products.categoryId, id)),
+    ]);
+
+    if (childCats.length > 0 || assignedProducts.length > 0) {
+      throw new AppError(
+        `Cannot delete category: ${assignedProducts.length} product(s) and ${childCats.length} sub-category(ies) are still assigned to it. Reassign or remove them first.`,
+        409,
+        "CATEGORY_IN_USE"
+      );
+    }
+
     const [deleted] = await tx
       .delete(categories)
       .where(eq(categories.id, id))
@@ -160,23 +202,27 @@ export async function createBrand(
   const slug = slugify(input.slug ?? input.name);
   if (!slug) throw new AppError("Invalid brand slug", 400, "INVALID_SLUG");
 
-  return withTransaction(async (tx) => {
-    const [created] = await tx
-      .insert(brands)
-      .values({ ...input, slug })
-      .returning();
+  try {
+    return await withTransaction(async (tx) => {
+      const [created] = await tx
+        .insert(brands)
+        .values({ ...input, slug })
+        .returning();
 
-    await writeAuditLog(tx, {
-      actorType: "staff",
-      actorId: ctx.staffUserId,
-      action: "BRAND_CREATED",
-      entityType: "brand",
-      entityId: created!.id,
-      afterJson: created as unknown as Record<string, unknown>,
-      ipAddress: ctx.ipAddress ?? null,
+      await writeAuditLog(tx, {
+        actorType: "staff",
+        actorId: ctx.staffUserId,
+        action: "BRAND_CREATED",
+        entityType: "brand",
+        entityId: created!.id,
+        afterJson: created as unknown as Record<string, unknown>,
+        ipAddress: ctx.ipAddress ?? null,
+      });
+      return created!;
     });
-    return created!;
-  });
+  } catch (err) {
+    wrapCatalogDbError(err, "A brand with this name/slug");
+  }
 }
 
 export async function updateBrand(
@@ -331,8 +377,9 @@ export async function createProduct(
   const slug = slugify(input.slug ?? input.title);
   if (!slug) throw new AppError("Invalid product slug", 400, "INVALID_SLUG");
 
-  return withTransaction(async (tx) => {
-    const defaultWarehouse = await getDefaultWarehouse(tx);
+  try {
+    return await withTransaction(async (tx) => {
+      const defaultWarehouse = await getDefaultWarehouse(tx);
 
     const [created] = await tx
       .insert(products)
@@ -439,8 +486,11 @@ export async function createProduct(
       ipAddress: ctx.ipAddress ?? null,
     });
 
-    return created!;
-  });
+      return created!;
+    });
+  } catch (err) {
+    wrapCatalogDbError(err, "A product slug or variant SKU");
+  }
 }
 
 export async function updateProduct(
@@ -606,6 +656,32 @@ export async function updateProduct(
 
 export async function deleteProduct(id: string, ctx: CatalogAuditContext) {
   return withTransaction(async (tx) => {
+    const variants = await tx
+      .select({ id: productVariants.id })
+      .from(productVariants)
+      .where(eq(productVariants.productId, id));
+
+    if (variants.length > 0) {
+      const referenced = await tx
+        .select({ id: orderItems.id })
+        .from(orderItems)
+        .where(
+          inArray(
+            orderItems.variantId,
+            variants.map((v) => v.id)
+          )
+        )
+        .limit(1);
+
+      if (referenced.length > 0) {
+        throw new AppError(
+          "Cannot delete this product because it appears in existing orders. Edit the product and set it to Inactive instead.",
+          409,
+          "PRODUCT_IN_ORDERS"
+        );
+      }
+    }
+
     const [deleted] = await tx
       .delete(products)
       .where(eq(products.id, id))

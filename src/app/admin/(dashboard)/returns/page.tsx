@@ -25,6 +25,9 @@ interface ReturnRequestRow {
   items: Array<{
     id: string;
     orderItemId: string;
+    productTitle?: string;
+    variantLabel?: string | null;
+    sku?: string | null;
     quantity: number;
     restockItem: boolean;
     exchangeVariantId: string | null;
@@ -68,6 +71,9 @@ export default function AdminReturnsPage() {
       map[item.id] = item.restockItem;
     }
     setRestockMap(map);
+    setRefundMethod(
+      row.refundMethod === "manual_payout" ? "manual_payout" : "store_credit"
+    );
     setRefundAmount(row.refundAmount ?? "");
     setPayoutRef(row.payoutReference ?? "");
   }
@@ -120,15 +126,6 @@ export default function AdminReturnsPage() {
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-foreground">
-          Returns, Proof Review &amp; Exchanges
-        </h1>
-        <p className="text-[13.5px] text-muted-foreground">
-          Inspect WebP photos &amp; video proofs in split-pane view, toggle per-item restocking, and issue manual Store Credit or Manual Payout refunds.
-        </p>
-      </div>
-
       <SegmentedTabs
         layoutId="returns-queue-tabs"
         value={queueTab}
@@ -312,14 +309,24 @@ export default function AdminReturnsPage() {
                 {activeReturn.items.map((item) => (
                   <label
                     key={item.id}
-                    className="flex items-center justify-between rounded-xl border border-border bg-secondary/40 px-3.5 py-2.5 text-xs"
+                    className="flex items-center justify-between gap-3 rounded-xl border border-border bg-secondary/40 px-3.5 py-2.5 text-xs"
                   >
-                    <span>
-                      Qty <strong className="tabular-nums">{item.quantity}</strong>{" "}
-                      · Restock to Available Inventory?
-                    </span>
+                    <div className="min-w-0">
+                      <p className="truncate font-medium text-foreground">
+                        {item.productTitle ?? "Order Item"}
+                        {item.variantLabel ? ` (${item.variantLabel})` : ""}
+                      </p>
+                      <p className="text-[11px] text-muted-foreground">
+                        {item.sku ? `${item.sku} · ` : ""}Qty{" "}
+                        <strong className="tabular-nums text-foreground">
+                          {item.quantity}
+                        </strong>{" "}
+                        · Restock to inventory
+                      </p>
+                    </div>
                     <input
                       type="checkbox"
+                      disabled={activeReturn.status !== "requested"}
                       checked={Boolean(restockMap[item.id])}
                       onChange={(e) =>
                         setRestockMap({
@@ -337,6 +344,7 @@ export default function AdminReturnsPage() {
                   Manual Refund Mode (Zero Auto-Payouts)
                 </h3>
                 <Select
+                  disabled={activeReturn.status !== "requested"}
                   value={refundMethod}
                   onChange={(e) =>
                     setRefundMethod(
@@ -354,12 +362,14 @@ export default function AdminReturnsPage() {
                 <Input
                   type="number"
                   step="0.01"
+                  disabled={activeReturn.status !== "requested"}
                   placeholder="Refund Amount (optional)"
                   value={refundAmount}
                   onChange={(e) => setRefundAmount(e.target.value)}
                 />
                 {refundMethod === "manual_payout" ? (
                   <Input
+                    disabled={activeReturn.status !== "requested"}
                     placeholder="Transfer Reference ID (e.g. bKash TrxID)"
                     value={payoutRef}
                     onChange={(e) => setPayoutRef(e.target.value)}
