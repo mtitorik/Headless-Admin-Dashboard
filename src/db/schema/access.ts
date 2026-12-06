@@ -83,3 +83,30 @@ export const auditLogs = pgTable(
     index("audit_logs_created_at_idx").on(table.createdAt),
   ]
 );
+
+export type DashboardDensity = "standard" | "compact";
+export type DashboardTrendDays = 7 | 15 | 30;
+
+export interface DashboardWidgetConfig {
+  id: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  pinned: boolean;
+  hidden: boolean;
+}
+
+export interface DashboardLayoutPreference {
+  density: DashboardDensity;
+  trendDays?: DashboardTrendDays;
+  widgets: DashboardWidgetConfig[];
+}
+
+export const staffDashboardLayouts = pgTable("staff_dashboard_layouts", {
+  staffUserId: uuid("staff_user_id")
+    .primaryKey()
+    .references(() => staffUsers.id, { onDelete: "cascade" }),
+  layoutJson: jsonb("layout_json").$type<DashboardLayoutPreference>().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});

@@ -48,6 +48,7 @@ export async function GET(req: NextRequest) {
       expiringOffersRows,
       expiringCouponsRows,
       healthRows,
+      kpiTrendRows,
     ] = await Promise.all([
       getStoreSettings(),
       getAnalyticsOverview(days),
@@ -133,6 +134,69 @@ export async function GET(req: NextRequest) {
           ))::int AS repeat_orders
         FROM orders
         WHERE order_status != 'cancelled'
+      `),
+      db.execute(sql`
+        WITH days AS (
+          SELECT generate_series(
+            CURRENT_DATE - INTERVAL '29 days',
+            CURRENT_DATE,
+            INTERVAL '1 day'
+          )::date AS day
+        ),
+        daily_orders AS (
+          SELECT
+            o.created_at::date AS day,
+            COALESCE(SUM(o.total_amount::numeric) FILTER (
+              WHERE o.order_status NOT IN ('cancelled', 'returned', 'pending_restock_inspection')
+            ), 0) AS sales,
+            COUNT(*) FILTER (WHERE o.order_status = 'delivered')::int AS delivered_count,
+            COUNT(*) FILTER (WHERE o.order_status IN ('delivered', 'returned', 'pending_restock_inspection'))::int AS terminal_count
+          FROM orders o
+          WHERE o.created_at >= CURRENT_DATE - INTERVAL '29 days'
+          GROUP BY 1
+        ),
+        daily_margin AS (
+          SELECT
+            o.created_at::date AS day,
+            COALESCE(SUM(oi.line_total::numeric - (oi.cost_price_snapshot::numeric * oi.quantity)), 0) AS gross_profit
+          FROM order_items oi
+          INNER JOIN orders o ON o.id = oi.order_id
+          WHERE o.created_at >= CURRENT_DATE - INTERVAL '29 days'
+            AND o.order_status NOT IN ('cancelled', 'returned', 'pending_restock_inspection')
+          GROUP BY 1
+        ),
+        daily_ads AS (
+          SELECT
+            spend_date::date AS day,
+            COALESCE(SUM(amount::numeric), 0) AS ad_spend
+          FROM ad_spend_logs
+          WHERE spend_date >= CURRENT_DATE - INTERVAL '29 days'
+          GROUP BY 1
+        ),
+        daily_views AS (
+          SELECT
+            created_at::date AS day,
+            COUNT(*) FILTER (WHERE event_type = 'product_view')::int AS views
+          FROM analytics_events
+          WHERE created_at >= CURRENT_DATE - INTERVAL '29 days'
+          GROUP BY 1
+        )
+        SELECT
+          d.day::text AS date,
+          COALESCE(do2.sales, 0)::float8 AS sales,
+          (COALESCE(dm.gross_profit, 0) - COALESCE(da.ad_spend, 0))::float8 AS profit,
+          COALESCE(dv.views, 0)::int AS views,
+          CASE
+            WHEN COALESCE(do2.terminal_count, 0) > 0
+              THEN ROUND((do2.delivered_count::numeric / do2.terminal_count::numeric) * 100, 1)::float8
+            ELSE 100::float8
+          END AS delivery_rate
+        FROM days d
+        LEFT JOIN daily_orders do2 ON do2.day = d.day
+        LEFT JOIN daily_margin dm ON dm.day = d.day
+        LEFT JOIN daily_ads da ON da.day = d.day
+        LEFT JOIN daily_views dv ON dv.day = d.day
+        ORDER BY d.day ASC
       `),
     ]);
 
@@ -313,6 +377,21 @@ export async function GET(req: NextRequest) {
         rtoRatePct,
         repeatBuyerPct,
       },
+      kpiDailyTrends: (
+        kpiTrendRows.rows as Array<{
+          date: string;
+          sales: number;
+          profit: number;
+          views: number;
+          delivery_rate: number;
+        }>
+      ).map((r) => ({
+        date: String(r.date),
+        sales: Number(r.sales ?? 0),
+        profit: Number(r.profit ?? 0),
+        views: Number(r.views ?? 0),
+        deliveryRate: Number(r.delivery_rate ?? 100),
+      })),
     });
   } catch (err) {
     return handleApiError(err);

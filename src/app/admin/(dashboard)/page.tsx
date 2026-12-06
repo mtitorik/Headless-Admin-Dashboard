@@ -5,17 +5,43 @@ import Link from "next/link";
 import {
   Activity,
   ArrowRight,
+  Check,
   CheckCircle2,
   Eye,
+  LayoutGrid,
+  Plus,
   RefreshCw,
+  RotateCcw,
   ShoppingBag,
+  SlidersHorizontal,
   TrendingUp,
   Truck,
 } from "lucide-react";
+import {
+  GridLayout,
+  useContainerWidth,
+  verticalCompactor,
+  type Layout,
+} from "react-grid-layout";
+import "react-grid-layout/css/styles.css";
 import { adminFetch } from "@/lib/admin-client";
+import type {
+  DashboardDensity,
+  DashboardLayoutPreference,
+  DashboardTrendDays,
+} from "@/db/schema";
+import {
+  DASHBOARD_COLS,
+  DASHBOARD_WIDGET_REGISTRY,
+  DEFAULT_DASHBOARD_LAYOUT,
+  mergeDashboardLayout,
+} from "@/lib/dashboard-layout";
+import { AnimatedCollapse } from "@/components/admin/animated-collapse";
+import { DashboardWidgetShell } from "@/components/admin/dashboard-widget-shell";
 import { KpiBentoCard } from "@/components/admin/kpi-bento-card";
 import { SegmentedTabs } from "@/components/admin/segmented-tabs";
 import { StatusBadge } from "@/components/admin/status-badge";
+import { Button } from "@/components/ui/button";
 
 interface AttentionItem {
   id: string;
@@ -100,6 +126,13 @@ interface CommandCenterPayload {
     rtoRatePct: number;
     repeatBuyerPct: number;
   };
+  kpiDailyTrends?: Array<{
+    date: string;
+    sales: number;
+    profit: number;
+    views: number;
+    deliveryRate: number;
+  }>;
 }
 
 function formatCompactMoney(val: number, sym: string): string {
@@ -133,32 +166,41 @@ export default function AdminCommandCenterPage() {
     null
   );
 
-  // Measure chart containers so SVGs fill 100% edge-to-edge with zero side gaps
-  const profitWrapRef = React.useRef<HTMLDivElement | null>(null);
-  const funnelWrapRef = React.useRef<HTMLDivElement | null>(null);
-  const [profitW, setProfitW] = React.useState(760);
-  const [funnelW, setFunnelW] = React.useState(640);
+  // Measure chart containers dynamically (including after hide/show or resize)
+  const [profitWrapEl, setProfitWrapEl] = React.useState<HTMLDivElement | null>(null);
+  const [funnelWrapEl, setFunnelWrapEl] = React.useState<HTMLDivElement | null>(null);
+  const [profitSize, setProfitSize] = React.useState({ w: 760, h: 220 });
+  const [funnelSize, setFunnelSize] = React.useState({ w: 640, h: 210 });
+  const profitW = profitSize.w;
+  const profitH = profitSize.h;
+  const funnelW = funnelSize.w;
+  const funnelH = funnelSize.h;
 
   React.useEffect(() => {
-    const observers: ResizeObserver[] = [];
-    if (profitWrapRef.current) {
-      const ro = new ResizeObserver((entries) => {
-        const w = Math.floor(entries[0]?.contentRect.width ?? 760);
-        if (w > 240) setProfitW(w);
-      });
-      ro.observe(profitWrapRef.current);
-      observers.push(ro);
-    }
-    if (funnelWrapRef.current) {
-      const ro = new ResizeObserver((entries) => {
-        const w = Math.floor(entries[0]?.contentRect.width ?? 640);
-        if (w > 240) setFunnelW(w);
-      });
-      ro.observe(funnelWrapRef.current);
-      observers.push(ro);
-    }
-    return () => observers.forEach((ro) => ro.disconnect());
-  }, []);
+    if (!profitWrapEl) return;
+    const ro = new ResizeObserver((entries) => {
+      const rect = entries[0]?.contentRect;
+      if (!rect) return;
+      const w = Math.floor(rect.width);
+      const h = Math.floor(rect.height);
+      if (w > 140 && h > 90) setProfitSize({ w, h });
+    });
+    ro.observe(profitWrapEl);
+    return () => ro.disconnect();
+  }, [profitWrapEl]);
+
+  React.useEffect(() => {
+    if (!funnelWrapEl) return;
+    const ro = new ResizeObserver((entries) => {
+      const rect = entries[0]?.contentRect;
+      if (!rect) return;
+      const w = Math.floor(rect.width);
+      const h = Math.floor(rect.height);
+      if (w > 140 && h > 90) setFunnelSize({ w, h });
+    });
+    ro.observe(funnelWrapEl);
+    return () => ro.disconnect();
+  }, [funnelWrapEl]);
 
   const [data, setData] = React.useState<CommandCenterPayload | null>(null);
   const [healthSnap, setHealthSnap] = React.useState<{
@@ -172,6 +214,91 @@ export default function AdminCommandCenterPage() {
   const [refreshing, setRefreshing] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [lastUpdated, setLastUpdated] = React.useState<Date | null>(null);
+  const [layoutPref, setLayoutPref] = React.useState<DashboardLayoutPreference>(
+    DEFAULT_DASHBOARD_LAYOUT
+  );
+  const [customizing, setCustomizing] = React.useState(false);
+  const saveTimerRef = React.useRef<number | null>(null);
+  const { width: gridWidth, containerRef: gridContainerRef, mounted: gridMounted } =
+    useContainerWidth();
+
+  React.useEffect(() => {
+    adminFetch<{ layout: DashboardLayoutPreference }>("/api/admin/dashboard-layout")
+      .then((res) => {
+        if (res?.layout) setLayoutPref(mergeDashboardLayout(res.layout));
+      })
+      .catch(() => {});
+  }, []);
+
+  const persistLayout = React.useCallback((next: DashboardLayoutPreference) => {
+    setLayoutPref(next);
+    if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = window.setTimeout(() => {
+      void adminFetch("/api/admin/dashboard-layout", {
+        method: "PUT",
+        body: JSON.stringify(next),
+      }).catch(() => {});
+    }, 250);
+  }, []);
+
+  function updateWidget(
+    id: string,
+    patch: Partial<{
+      x: number;
+      y: number;
+      w: number;
+      h: number;
+      pinned: boolean;
+      hidden: boolean;
+    }>
+  ) {
+    persistLayout({
+      ...layoutPref,
+      widgets: layoutPref.widgets.map((w) => {
+        if (w.id !== id) return w;
+        const nextPinned = patch.pinned ?? w.pinned;
+        return {
+          ...w,
+          ...patch,
+          y: patch.pinned === true ? 0 : (patch.y ?? w.y),
+          pinned: nextPinned,
+        };
+      }),
+    });
+  }
+
+  function syncFromRgl(nextLayout: Layout) {
+    const byId = new Map(nextLayout.map((item) => [item.i, item]));
+    persistLayout({
+      ...layoutPref,
+      widgets: layoutPref.widgets.map((w) => {
+        const item = byId.get(w.id);
+        if (!item) return w;
+        return { ...w, x: item.x, y: item.y, w: item.w, h: item.h };
+      }),
+    });
+  }
+
+  function setDensity(density: DashboardDensity) {
+    persistLayout({ ...layoutPref, density });
+  }
+
+  function setTrendDays(trendDays: DashboardTrendDays) {
+    persistLayout({ ...layoutPref, trendDays });
+  }
+
+  async function resetLayout() {
+    setLayoutPref(DEFAULT_DASHBOARD_LAYOUT);
+    try {
+      const res = await adminFetch<{ layout: DashboardLayoutPreference }>(
+        "/api/admin/dashboard-layout",
+        { method: "DELETE" }
+      );
+      if (res?.layout) setLayoutPref(mergeDashboardLayout(res.layout));
+    } catch {
+      // keep local default
+    }
+  }
 
   const fetchData = React.useCallback(
     async (silent = false) => {
@@ -372,18 +499,138 @@ export default function AdminCommandCenterPage() {
           </button>
         </div>
 
-        <SegmentedTabs
-          layoutId="command-center-range"
-          value={days}
-          onChange={setDays}
-          items={[
-            { value: "1", label: "Today" },
-            { value: "7", label: "7D" },
-            { value: "30", label: "30D" },
-            { value: "90", label: "90D" },
-          ]}
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant={customizing ? "default" : "outline"}
+            onClick={() => setCustomizing((prev) => !prev)}
+            className="h-8 rounded-full px-3 text-xs"
+          >
+            <SlidersHorizontal className="size-3.5" />
+            {customizing ? "Done" : "Customize"}
+          </Button>
+          <SegmentedTabs
+            layoutId="command-center-range"
+            value={days}
+            onChange={setDays}
+            items={[
+              { value: "1", label: "Today" },
+              { value: "7", label: "7D" },
+              { value: "30", label: "30D" },
+              { value: "90", label: "90D" },
+            ]}
+          />
+        </div>
       </div>
+
+      {/* Customize Toolbar & Add/Manage Widgets Panel */}
+      <AnimatedCollapse open={customizing}>
+        <div className="space-y-3 rounded-2xl border border-border bg-card p-4 shadow-2xs">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <LayoutGrid className="size-4 text-foreground" />
+              <div>
+                <p className="text-xs font-semibold text-foreground">
+                  Customize Your Dashboard
+                </p>
+                <p className="text-[11px] text-muted-foreground">
+                  Drag widgets anywhere—even below another card—resize from edges or bottom-right corner, or add/hide widgets. Saved to your account across devices.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center gap-1 rounded-full border border-border bg-secondary p-0.5 text-[11px]">
+                <span className="pl-2 pr-1 text-[10px] font-medium text-muted-foreground">
+                  Trend:
+                </span>
+                {([7, 15, 30] as const).map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    onClick={() => setTrendDays(d)}
+                    className={`cursor-pointer rounded-full px-2 py-1 font-medium tabular-nums transition-colors ${
+                      (layoutPref.trendDays ?? 15) === d
+                        ? "bg-card text-foreground shadow-2xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {d}D
+                  </button>
+                ))}
+              </div>
+
+              <div className="inline-flex items-center rounded-full border border-border bg-secondary p-0.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setDensity("standard")}
+                  className={`cursor-pointer rounded-full px-2.5 py-1 font-medium transition-colors ${
+                    layoutPref.density === "standard"
+                      ? "bg-card text-foreground shadow-2xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  Standard
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDensity("compact")}
+                  className={`cursor-pointer rounded-full px-2.5 py-1 font-medium transition-colors ${
+                    layoutPref.density === "compact"
+                      ? "bg-card text-foreground shadow-2xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  Compact
+                </button>
+              </div>
+
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => void resetLayout()}
+              >
+                <RotateCcw className="size-3.5" />
+                Reset Default
+              </Button>
+            </div>
+          </div>
+
+          <div className="border-t border-border/70 pt-3">
+            <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+              Add / Manage Widgets
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {DASHBOARD_WIDGET_REGISTRY.map((meta) => {
+                const cfg = layoutPref.widgets.find((w) => w.id === meta.id);
+                const visible = cfg ? !cfg.hidden : !meta.defaultHidden;
+                return (
+                  <button
+                    key={meta.id}
+                    type="button"
+                    onClick={() => updateWidget(meta.id, { hidden: visible })}
+                    title={meta.description}
+                    className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                      visible
+                        ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                        : "border-border bg-secondary/50 text-muted-foreground hover:bg-secondary hover:text-foreground"
+                    }`}
+                  >
+                    {visible ? (
+                      <Check className="size-3" />
+                    ) : (
+                      <Plus className="size-3" />
+                    )}
+                    {meta.title}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </AnimatedCollapse>
 
       {error ? (
         <div className="rounded-xl border border-rose-500/25 bg-rose-500/10 px-4 py-3 text-xs text-rose-700 dark:bg-rose-500/15 dark:text-rose-300">
@@ -391,23 +638,35 @@ export default function AdminCommandCenterPage() {
         </div>
       ) : null}
 
-      {/* ===================================================================== */}
-      {/* ZONE 1: FIXED KPI ANCHORS (Muscle Memory — Never Reorder)             */}
-      {/* ===================================================================== */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div ref={gridContainerRef} className="admin-widget-grid w-full">
+        {(() => {
+          const visibleWidgets = layoutPref.widgets.filter((w) => !w.hidden);
+
+          const trendDays = layoutPref.trendDays ?? 15;
+          const kpiSlice = (data?.kpiDailyTrends ?? []).slice(-trendDays);
+
+          const renderWidgetContent = (id: string): React.ReactNode => {
+            switch (id) {
+              case "kpi_sales":
+                return (
         <KpiBentoCard
           icon={ShoppingBag}
           label="Total Sales"
           value={loading ? "—" : `${sym}${p?.grossRevenue ?? "0.00"}`}
           delta={p ? `${p.orderCount} orders` : undefined}
           deltaTone="neutral"
+          trend={kpiSlice.map((t) => ({ label: t.date, value: t.sales }))}
+          trendTone="default"
+          trendDaysLabel={`${trendDays}D`}
           subtext={
             p
               ? `Net ${sym}${p.netRevenue} · ${p.rtoCount} RTO`
               : "Product sales excluding cancelled/RTO"
           }
         />
-
+                );
+              case "kpi_profit":
+                return (
         <KpiBentoCard
           highlight
           icon={TrendingUp}
@@ -415,22 +674,32 @@ export default function AdminCommandCenterPage() {
           value={loading ? "—" : `${sym}${p?.netProfit ?? "0.00"}`}
           delta={p ? `${p.netMarginPct}% margin` : undefined}
           deltaTone={netProfitNum >= 0 ? "positive" : "negative"}
+          trend={kpiSlice.map((t) => ({ label: t.date, value: t.profit }))}
+          trendTone="positive"
+          trendDaysLabel={`${trendDays}D`}
           subtext={
             p
               ? `After ${sym}${p.cogs} product cost & ${sym}${p.adSpend} ads`
               : "Sales − Product Cost − Shipping Loss − Ads"
           }
         />
-
+                );
+              case "kpi_views":
+                return (
         <KpiBentoCard
           icon={Eye}
           label="Product Views & Conv."
           value={loading ? "—" : totalViews.toLocaleString()}
           delta={loading ? undefined : `${viewToPurchasePct}% conv`}
           deltaTone={viewToPurchasePct >= 3 ? "positive" : "neutral"}
+          trend={kpiSlice.map((t) => ({ label: t.date, value: t.views }))}
+          trendTone="sky"
+          trendDaysLabel={`${trendDays}D`}
           subtext={`${(impStep?.totalCount ?? 0).toLocaleString()} impressions · ${purchaseStep?.totalCount ?? 0} purchases`}
         />
-
+                );
+              case "kpi_delivery":
+                return (
         <KpiBentoCard
           icon={Truck}
           label="Delivery & Repeat"
@@ -439,14 +708,21 @@ export default function AdminCommandCenterPage() {
           deltaTone={
             (health?.rtoRatePct ?? 0) > 15 ? "warning" : "positive"
           }
+          trend={kpiSlice.map((t) => ({ label: t.date, value: t.deliveryRate }))}
+          trendTone="amber"
+          trendDaysLabel={`${trendDays}D`}
           subtext={`RTO rate ${health?.rtoRatePct ?? 0}% · ${data?.operations.activeStockLocks ?? 0} active locks`}
         />
-      </div>
-
-      {/* ===================================================================== */}
-      {/* ZONE 2: ACTION QUEUE (Matches Top Performers card aesthetic)          */}
-      {/* ===================================================================== */}
-      {!loading ? (
+                );
+              case "action_queue":
+                if (loading) {
+                  return (
+                    <div className="rounded-xl border border-border bg-card p-5 text-xs text-muted-foreground">
+                      Loading operational queue...
+                    </div>
+                  );
+                }
+                return (
         attentionItems.length > 0 ? (
           <section className="rounded-xl border border-border bg-card p-5 shadow-2xs dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04),0_1px_2px_rgba(0,0,0,0.35)]">
             <div className="mb-3.5 flex items-center justify-between gap-2">
@@ -458,17 +734,7 @@ export default function AdminCommandCenterPage() {
               </span>
             </div>
 
-            <div
-              className={`grid gap-2.5 text-xs ${
-                attentionItems.length === 1
-                  ? "grid-cols-1"
-                  : attentionItems.length === 2
-                    ? "sm:grid-cols-2"
-                    : attentionItems.length === 3
-                      ? "sm:grid-cols-3"
-                      : "sm:grid-cols-2 xl:grid-cols-4"
-              }`}
-            >
+            <div className="grid grid-cols-1 gap-2.5 text-xs @sm:grid-cols-2 @lg:grid-cols-4">
               {attentionItems.map((item) => {
                 const categoryLabel =
                   item.id === "out_of_stock"
@@ -538,14 +804,10 @@ export default function AdminCommandCenterPage() {
             </Link>
           </div>
         )
-      ) : null}
-
-      {/* ===================================================================== */}
-      {/* ZONE 3: CONSISTENT CORE ANALYTICS (Interactive SVG Graphs)            */}
-      {/* ===================================================================== */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        {/* Revenue vs. Net Profit Interactive Column Graph */}
-        <div className="flex flex-col justify-between gap-4 rounded-xl border border-border bg-card p-5 shadow-2xs dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04),0_1px_2px_rgba(0,0,0,0.35)] lg:col-span-8">
+                );
+              case "revenue_profit_breakdown":
+                return (
+        <div className="flex flex-col justify-between gap-4 rounded-xl border border-border bg-card p-5 shadow-2xs dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04),0_1px_2px_rgba(0,0,0,0.35)]">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-sm font-semibold text-foreground">
@@ -571,18 +833,20 @@ export default function AdminCommandCenterPage() {
           </div>
 
           {/* Pure SVG Vertical Column Chart (Edge-to-Edge via ResizeObserver) */}
-          <div ref={profitWrapRef} className="w-full">
+          <div ref={setProfitWrapEl} className="min-h-[120px] w-full flex-1">
             <svg
-              viewBox={`0 0 ${profitW} 220`}
+              viewBox={`0 0 ${profitW} ${profitH}`}
               width={profitW}
-              height={220}
-              className="block h-[220px] w-full"
+              height={profitH}
+              className="block h-full w-full"
               role="img"
               aria-label="Revenue vs Net Profit column graph"
             >
               {/* Horizontal dashed gridlines & Y ticks */}
               {[0, 0.25, 0.5, 0.75, 1].map((ratio) => {
-                const y = 180 - ratio * 150;
+                const baseY = profitH - 32;
+                const plotH = Math.max(60, profitH - 58);
+                const y = baseY - ratio * plotH;
                 const val = profitChartMax * ratio;
                 return (
                   <g key={ratio}>
@@ -610,16 +874,18 @@ export default function AdminCommandCenterPage() {
 
               {/* Columns */}
               {profitBars.map((bar, idx) => {
+                const baseY = profitH - 32;
+                const plotH = Math.max(60, profitH - 58);
                 const plotLeft = 60;
                 const plotRight = profitW - 12;
                 const slotW = (plotRight - plotLeft) / profitBars.length;
-                const barW = Math.min(58, Math.max(24, slotW * 0.5));
+                const barW = Math.min(64, Math.max(18, slotW * 0.5));
                 const x = plotLeft + idx * slotW + (slotW - barW) / 2;
                 const barH = Math.max(
                   bar.val > 0 ? 4 : 0,
-                  (bar.val / profitChartMax) * 150
+                  (bar.val / profitChartMax) * plotH
                 );
-                const y = 180 - barH;
+                const y = baseY - barH;
                 const isHovered = hoveredBarIdx === idx;
                 const dimmed = hoveredBarIdx !== null && !isHovered;
 
@@ -667,7 +933,7 @@ export default function AdminCommandCenterPage() {
                     {/* X-axis label */}
                     <text
                       x={x + barW / 2}
-                      y={200}
+                      y={profitH - 12}
                       textAnchor="middle"
                       className="fill-muted-foreground text-[11px] font-medium"
                     >
@@ -679,22 +945,23 @@ export default function AdminCommandCenterPage() {
             </svg>
           </div>
         </div>
-
-        {/* Fulfillment & Retention Health */}
-        <div className="flex flex-col justify-between gap-5 rounded-xl border border-border bg-card p-5 shadow-2xs dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04),0_1px_2px_rgba(0,0,0,0.35)] lg:col-span-4">
+                );
+              case "fulfillment_health":
+                return (
+        <div className="flex flex-col justify-between gap-[clamp(8px,3cqh,20px)] rounded-xl border border-border bg-card p-[clamp(10px,4cqw,20px)] shadow-2xs dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04),0_1px_2px_rgba(0,0,0,0.35)]">
           <div>
-            <h2 className="text-sm font-semibold text-foreground">
+            <h2 className="text-[clamp(12px,4cqw,14px)] font-semibold text-foreground">
               Fulfillment &amp; Retention Health
             </h2>
           </div>
 
-          <div className="flex flex-col items-center justify-center py-2">
-            <div className="relative flex size-32 items-center justify-center rounded-full border-[10px] border-secondary">
+          <div className="flex min-h-0 flex-1 flex-col items-center justify-center py-1">
+            <div className="relative flex size-[clamp(74px,min(38cqw,38cqh),160px)] items-center justify-center rounded-full border-[clamp(6px,3cqw,11px)] border-secondary">
               <div className="text-center">
-                <p className="text-2xl font-semibold tracking-tight tabular-nums text-foreground">
+                <p className="text-[clamp(15px,7.5cqw,26px)] font-semibold tracking-tight tabular-nums text-foreground">
                   {health?.deliverySuccessPct ?? 100}%
                 </p>
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-[clamp(9px,3cqw,11px)] text-muted-foreground">
                   Delivery Rate
                 </p>
               </div>
@@ -725,11 +992,10 @@ export default function AdminCommandCenterPage() {
             </div>
           </div>
         </div>
-      </div>
-
-      {/* Row 3: Interactive View & Conversion Retention Graph (7 cols) + Top Performers (5 cols) */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        <div className="flex flex-col gap-4 rounded-xl border border-border bg-card p-5 shadow-2xs dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04),0_1px_2px_rgba(0,0,0,0.35)] lg:col-span-7">
+                );
+              case "conversion_funnel":
+                return (
+        <div className="flex flex-col gap-4 rounded-xl border border-border bg-card p-5 shadow-2xs dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04),0_1px_2px_rgba(0,0,0,0.35)]">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-sm font-semibold text-foreground">
@@ -778,19 +1044,19 @@ export default function AdminCommandCenterPage() {
             </div>
           </div>
 
-          <div ref={funnelWrapRef} className="w-full">
+          <div ref={setFunnelWrapEl} className="min-h-[120px] w-full flex-1">
             {funnelView === "trend" ? (
               dailyTrend.length === 0 ? (
                 <p className="py-12 text-center text-xs text-muted-foreground">
                   No daily view data in this period.
                 </p>
               ) : (
-                <div>
+                <div className="flex h-full flex-col justify-between">
                   <svg
-                    viewBox={`0 0 ${funnelW} 210`}
+                    viewBox={`0 0 ${funnelW} ${funnelH}`}
                     width={funnelW}
-                    height={210}
-                    className="block h-[210px] w-full"
+                    height={funnelH}
+                    className="block min-h-[100px] w-full flex-1"
                     role="img"
                     aria-label="Daily views and purchases trend graph"
                   >
@@ -808,7 +1074,9 @@ export default function AdminCommandCenterPage() {
                     </defs>
 
                     {[0, 0.5, 1].map((ratio) => {
-                      const y = 175 - ratio * 145;
+                      const baseY = funnelH - 32;
+                      const plotH = Math.max(55, funnelH - 56);
+                      const y = baseY - ratio * plotH;
                       return (
                         <g key={ratio}>
                           <line
@@ -835,20 +1103,22 @@ export default function AdminCommandCenterPage() {
 
                     {(() => {
                       const n = dailyTrend.length;
+                      const baseY = funnelH - 32;
+                      const plotH = Math.max(55, funnelH - 56);
                       const plotLeft = 44;
                       const plotRight = funnelW - 14;
                       const stepX = n > 1 ? (plotRight - plotLeft) / (n - 1) : 0;
                       const pts = dailyTrend.map((pt, i) => ({
                         x: n > 1 ? plotLeft + i * stepX : (plotLeft + plotRight) / 2,
-                        yViews: 175 - (pt.views / maxTrendViews) * 145,
-                        yPurchases: 175 - (pt.purchases / maxTrendViews) * 145,
+                        yViews: baseY - (pt.views / maxTrendViews) * plotH,
+                        yPurchases: baseY - (pt.purchases / maxTrendViews) * plotH,
                         pt,
                       }));
 
                       const linePath = pts
                         .map((p, i) => `${i === 0 ? "M" : "L"}${p.x},${p.yViews}`)
                         .join(" ");
-                      const areaPath = `${linePath} L${pts[pts.length - 1]!.x},175 L${pts[0]!.x},175 Z`;
+                      const areaPath = `${linePath} L${pts[pts.length - 1]!.x},${baseY} L${pts[0]!.x},${baseY} Z`;
                       const purchasePath = pts
                         .map(
                           (p, i) => `${i === 0 ? "M" : "L"}${p.x},${p.yPurchases}`
@@ -889,16 +1159,16 @@ export default function AdminCommandCenterPage() {
                                   x={p.x - Math.max(6, stepX / 2)}
                                   y={20}
                                   width={Math.max(12, stepX)}
-                                  height={160}
+                                  height={Math.max(60, funnelH - 40)}
                                   fill="transparent"
                                 />
                                 {hoveredTrendIdx === i ? (
                                   <>
                                     <line
                                       x1={p.x}
-                                      y1={28}
+                                      y1={24}
                                       x2={p.x}
-                                      y2={175}
+                                      y2={baseY}
                                       stroke="currentColor"
                                       className="text-muted-foreground/40"
                                       strokeDasharray="2 2"
@@ -920,7 +1190,7 @@ export default function AdminCommandCenterPage() {
                                 {showLabel ? (
                                   <text
                                     x={p.x}
-                                    y={196}
+                                    y={funnelH - 12}
                                     textAnchor={
                                       i === 0
                                         ? "start"
@@ -954,15 +1224,17 @@ export default function AdminCommandCenterPage() {
               )
             ) : (
               <svg
-                viewBox={`0 0 ${funnelW} 210`}
+                viewBox={`0 0 ${funnelW} ${funnelH}`}
                 width={funnelW}
-                height={210}
-                className="block h-[210px] w-full"
+                height={funnelH}
+                className="block h-full w-full"
                 role="img"
                 aria-label="Funnel conversion stages graph"
               >
                 {[0, 0.5, 1].map((ratio) => {
-                  const y = 175 - ratio * 140;
+                  const baseY = funnelH - 32;
+                  const plotH = Math.max(55, funnelH - 56);
+                  const y = baseY - ratio * plotH;
                   return (
                     <g key={ratio}>
                       <line
@@ -988,16 +1260,18 @@ export default function AdminCommandCenterPage() {
                 })}
 
                 {funnelValues.map((step, idx) => {
+                  const baseY = funnelH - 32;
+                  const plotH = Math.max(55, funnelH - 56);
                   const plotLeft = 44;
                   const plotRight = funnelW - 12;
                   const slotW = (plotRight - plotLeft) / Math.max(1, funnelValues.length);
-                  const barW = Math.min(54, Math.max(22, slotW * 0.52));
+                  const barW = Math.min(54, Math.max(18, slotW * 0.52));
                   const x = plotLeft + idx * slotW + (slotW - barW) / 2;
                   const barH = Math.max(
                     step.count > 0 ? 4 : 0,
-                    (step.count / maxFunnel) * 140
+                    (step.count / maxFunnel) * plotH
                   );
-                  const y = 175 - barH;
+                  const y = baseY - barH;
                   const isHovered = hoveredFunnelIdx === idx;
                   const dimmed = hoveredFunnelIdx !== null && !isHovered;
 
@@ -1027,7 +1301,7 @@ export default function AdminCommandCenterPage() {
                       </text>
                       <text
                         x={x + barW / 2}
-                        y={195}
+                        y={funnelH - 12}
                         textAnchor="middle"
                         className="fill-muted-foreground text-[10.5px] font-medium"
                       >
@@ -1040,9 +1314,10 @@ export default function AdminCommandCenterPage() {
             )}
           </div>
         </div>
-
-        {/* Top Performers */}
-        <div className="flex flex-col justify-between gap-4 rounded-xl border border-border bg-card p-5 shadow-2xs dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04),0_1px_2px_rgba(0,0,0,0.35)] lg:col-span-5">
+                );
+              case "top_performers":
+                return (
+        <div className="flex flex-col justify-between gap-4 rounded-xl border border-border bg-card p-5 shadow-2xs dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04),0_1px_2px_rgba(0,0,0,0.35)]">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-semibold text-foreground">
               Top Performers
@@ -1099,9 +1374,9 @@ export default function AdminCommandCenterPage() {
             </div>
           </div>
         </div>
-      </div>
-
-      {/* Compact One-Glance Site Health Summary Box */}
+                );
+              case "site_health":
+                return (
       <div className="rounded-xl border border-border bg-card p-5 shadow-2xs dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04),0_1px_2px_rgba(0,0,0,0.35)]">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
@@ -1152,7 +1427,7 @@ export default function AdminCommandCenterPage() {
           </div>
         </div>
 
-        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="mt-4 grid grid-cols-1 gap-3 @xs:grid-cols-2 @md:grid-cols-4">
           <div className="rounded-xl border border-border/70 bg-secondary/35 p-3">
             <p className="text-[11px] text-muted-foreground">Active Right Now</p>
             <p className="mt-1 font-mono text-lg font-semibold tabular-nums text-foreground">
@@ -1198,6 +1473,128 @@ export default function AdminCommandCenterPage() {
             <p className="text-[10.5px] text-muted-foreground">Frontend &amp; API 5xx</p>
           </div>
         </div>
+      </div>
+                );
+              case "quick_shortcuts":
+                return (
+                  <div className="rounded-xl border border-border bg-card p-5 shadow-2xs">
+                    <h2 className="text-sm font-semibold text-foreground">Quick Shortcuts</h2>
+                    <div className="mt-3 grid grid-cols-1 gap-2 text-xs @xs:grid-cols-2 @md:grid-cols-3">
+                      {[
+                        { label: "New Order", href: "/admin/orders?new=1" },
+                        { label: "New Product", href: "/admin/catalog?tab=products&new=1" },
+                        { label: "Offers & Coupons", href: "/admin/offers" },
+                        { label: "Site Health", href: "/admin/health" },
+                        { label: "Store Settings", href: "/admin/settings" },
+                        { label: "Analytics", href: "/admin/analytics" },
+                      ].map((link) => (
+                        <Link
+                          key={link.href}
+                          href={link.href}
+                          className="flex items-center justify-between rounded-xl border border-border/70 bg-secondary/40 px-3 py-2 font-medium text-foreground transition-colors hover:bg-secondary"
+                        >
+                          <span>{link.label}</span>
+                          <ArrowRight className="size-3.5 text-muted-foreground" />
+                        </Link>
+                      ))}
+                    </div>
+                  </div>
+                );
+              case "low_stock_watchlist":
+                return (
+                  <div className="rounded-xl border border-border bg-card p-5 shadow-2xs">
+                    <div className="flex items-center justify-between">
+                      <h2 className="text-sm font-semibold text-foreground">Inventory &amp; Stock Locks</h2>
+                      <Link
+                        href="/admin/catalog?tab=products&low_stock=1"
+                        className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground"
+                      >
+                        Manage <ArrowRight className="size-3.5" />
+                      </Link>
+                    </div>
+                    <div className="mt-3 grid grid-cols-1 gap-3 text-xs @xs:grid-cols-2">
+                      <div className="rounded-xl border border-border/70 bg-secondary/40 p-3">
+                        <p className="text-[11px] text-muted-foreground">Active Stock Locks</p>
+                        <p className="mt-1 font-mono text-lg font-semibold tabular-nums text-foreground">
+                          {data?.operations.activeStockLocks ?? 0}
+                        </p>
+                      </div>
+                      <div className="rounded-xl border border-border/70 bg-secondary/40 p-3">
+                        <p className="text-[11px] text-muted-foreground">Pending Operations</p>
+                        <p className="mt-1 font-mono text-lg font-semibold tabular-nums text-foreground">
+                          {attentionItems.length}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                );
+              default:
+                return null;
+            }
+          };
+
+          const rglLayout: Layout = visibleWidgets.map((w) => {
+            const meta = DASHBOARD_WIDGET_REGISTRY.find((m) => m.id === w.id);
+            return {
+              i: w.id,
+              x: w.x,
+              y: w.y,
+              w: w.w,
+              h: w.h,
+              minW: meta?.minW ?? 4,
+              minH: meta?.minH ?? 3,
+            };
+          });
+
+          const childrenNodes = visibleWidgets.map((cfg) => {
+            const meta = DASHBOARD_WIDGET_REGISTRY.find((m) => m.id === cfg.id);
+            if (!meta) return null;
+            const content = renderWidgetContent(cfg.id);
+            if (!content) return null;
+            return (
+              <div key={cfg.id} className="h-full w-full">
+                <DashboardWidgetShell
+                  title={meta.title}
+                  density={layoutPref.density}
+                  customizing={customizing}
+                  onHide={() => updateWidget(cfg.id, { hidden: true })}
+                >
+                  {content}
+                </DashboardWidgetShell>
+              </div>
+            );
+          });
+
+          if (!gridMounted || gridWidth < 768) {
+            return <div className="space-y-4">{childrenNodes}</div>;
+          }
+
+          return (
+            <GridLayout
+              width={gridWidth}
+              layout={rglLayout}
+              compactor={verticalCompactor}
+              gridConfig={{
+                cols: DASHBOARD_COLS,
+                rowHeight: 28,
+                margin: layoutPref.density === "compact" ? [10, 10] : [14, 14],
+                containerPadding: [0, 0],
+              }}
+              dragConfig={{
+                enabled: customizing,
+                cancel: "button, a, input, select, .widget-no-drag",
+              }}
+              resizeConfig={{
+                enabled: customizing,
+                handles: ["se", "e", "s"],
+              }}
+              onDragStop={syncFromRgl}
+              onResizeStop={syncFromRgl}
+            >
+              {childrenNodes}
+            </GridLayout>
+          );
+        })()}
       </div>
     </div>
   );
