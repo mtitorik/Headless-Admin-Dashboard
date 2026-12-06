@@ -3,7 +3,9 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { AnimatePresence, motion, MotionConfig } from "motion/react";
 import {
+  Activity,
   BarChart3,
   Bell,
   ChevronDown,
@@ -30,6 +32,7 @@ import {
 } from "lucide-react";
 import { adminFetch } from "@/lib/admin-client";
 import { cn } from "@/lib/utils";
+import { AdminHealthTracker } from "@/components/admin/admin-health-tracker";
 import { CommandPalette } from "@/components/admin/command-palette";
 import { PageTransition } from "@/components/admin/page-transition";
 import { ToastProvider } from "@/components/admin/toast";
@@ -140,6 +143,12 @@ const NAV_GROUPS: NavGroup[] = [
     title: "System",
     items: [
       {
+        href: "/admin/health",
+        matchPath: "/admin/health",
+        label: "Site Health",
+        icon: Activity,
+      },
+      {
         href: "/admin/settings",
         matchPath: "/admin/settings",
         label: "Store Settings",
@@ -166,6 +175,7 @@ const PAGE_TITLES: Record<string, string> = {
   "/admin/wallets": "Wallets",
   "/admin/cms": "CMS",
   "/admin/analytics": "Analytics",
+  "/admin/health": "Site Health",
   "/admin/settings": "Settings",
   "/admin/audit-logs": "Audit Log",
 };
@@ -230,6 +240,10 @@ export function AdminShell({
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setCmdOpen((prev) => !prev);
+      } else if (e.key === "Escape") {
+        setBellOpen(false);
+        setProfileOpen(false);
+        setMobileOpen(false);
       }
     }
     window.addEventListener("keydown", onKeyDown);
@@ -338,15 +352,26 @@ export function AdminShell({
                     title={isCollapsed ? item.label : undefined}
                     onClick={() => setMobileOpen(false)}
                     className={cn(
-                      "flex items-center justify-between rounded-xl px-2.5 py-2 text-[13px] font-medium transition-colors",
+                      "group relative flex items-center justify-between rounded-xl px-2.5 py-2 text-[13px] font-medium transition-colors duration-150",
                       active
-                        ? "bg-primary text-primary-foreground shadow-2xs dark:bg-white/[0.09] dark:text-foreground dark:ring-1 dark:ring-white/[0.12] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
+                        ? "text-primary-foreground dark:text-foreground"
                         : "text-muted-foreground hover:bg-secondary hover:text-foreground dark:hover:bg-white/[0.04]",
                       isCollapsed && "justify-center px-0"
                     )}
                   >
-                    <span className="flex items-center gap-2.5 truncate">
-                      <Icon className="size-4 shrink-0" />
+                    {active ? (
+                      <motion.span
+                        layoutId={
+                          isMobile
+                            ? "admin-sidebar-active-mobile"
+                            : "admin-sidebar-active-desktop"
+                        }
+                        transition={{ type: "spring", stiffness: 460, damping: 36 }}
+                        className="absolute inset-0 rounded-xl bg-primary shadow-2xs dark:bg-white/[0.09] dark:ring-1 dark:ring-white/[0.12] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
+                      />
+                    ) : null}
+                    <span className="relative z-10 flex items-center gap-2.5 truncate">
+                      <Icon className="size-4 shrink-0 transition-transform duration-150 group-hover:scale-105" />
                       {!isCollapsed ? (
                         <span className="truncate">{item.label}</span>
                       ) : null}
@@ -354,7 +379,7 @@ export function AdminShell({
                     {!isCollapsed && badgeVal > 0 ? (
                       <span
                         className={cn(
-                          "rounded-full px-1.5 py-0.5 text-[10.5px] font-semibold tabular-nums",
+                          "relative z-10 rounded-full px-1.5 py-0.5 text-[10.5px] font-semibold tabular-nums",
                           active
                             ? "bg-primary-foreground/20 text-primary-foreground dark:bg-amber-400/20 dark:text-amber-300"
                             : "bg-amber-500/15 text-amber-700 dark:text-amber-300"
@@ -388,6 +413,7 @@ export function AdminShell({
   }
 
   return (
+    <MotionConfig reducedMotion="user">
     <ToastProvider>
       <div
         className={cn(
@@ -406,17 +432,29 @@ export function AdminShell({
       </aside>
 
       {/* Mobile Slide-Over Sidebar */}
-      {mobileOpen ? (
-        <div className="fixed inset-0 z-50 flex lg:hidden">
-          <div
-            onClick={() => setMobileOpen(false)}
-            className="fixed inset-0 bg-zinc-950/40 backdrop-blur-[2px]"
-          />
-          <aside className="relative z-10 h-full w-[264px] border-r border-border bg-card shadow-2xl">
-            {renderSidebarContent(true)}
-          </aside>
-        </div>
-      ) : null}
+      <AnimatePresence>
+        {mobileOpen ? (
+          <div className="fixed inset-0 z-50 flex lg:hidden">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.18 }}
+              onClick={() => setMobileOpen(false)}
+              className="fixed inset-0 bg-zinc-950/40 backdrop-blur-[2px]"
+            />
+            <motion.aside
+              initial={{ x: "-100%" }}
+              animate={{ x: 0 }}
+              exit={{ x: "-100%" }}
+              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+              className="relative z-10 h-full w-[264px] border-r border-border bg-card shadow-2xl"
+            >
+              {renderSidebarContent(true)}
+            </motion.aside>
+          </div>
+        ) : null}
+      </AnimatePresence>
 
       {/* Main Column */}
       <div className="flex min-w-0 flex-1 flex-col">
@@ -531,118 +569,134 @@ export function AdminShell({
               <ChevronDown className="size-3.5 text-muted-foreground" />
             </button>
 
-            {profileOpen ? (
-              <>
-                <div
-                  className="fixed inset-0 z-40"
-                  onClick={() => setProfileOpen(false)}
-                />
-                <div className="absolute top-11 right-0 z-50 w-64 overflow-hidden rounded-xl border border-border bg-card shadow-xl">
-                  <div className="border-b border-border px-3.5 py-3">
-                    <p className="truncate text-xs font-semibold text-foreground">
-                      {user.name}
-                    </p>
-                    <p className="truncate text-[11px] text-muted-foreground">
-                      {user.email}
-                    </p>
-                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                      <span className="rounded-full bg-secondary px-2 py-0.5 text-[10px] font-medium text-foreground">
-                        {user.roleName}
-                      </span>
-                      {user.totpEnabled ? (
-                        <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
-                          2FA On
+            <AnimatePresence>
+              {profileOpen ? (
+                <>
+                  <div
+                    className="fixed inset-0 z-40"
+                    onClick={() => setProfileOpen(false)}
+                  />
+                  <motion.div
+                    initial={{ opacity: 0, scale: 0.96, y: -4 }}
+                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    exit={{ opacity: 0, scale: 0.96, y: -4 }}
+                    transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}
+                    className="absolute top-11 right-0 z-50 w-64 origin-top-right overflow-hidden rounded-xl border border-border bg-card shadow-xl"
+                  >
+                    <div className="border-b border-border px-3.5 py-3">
+                      <p className="truncate text-xs font-semibold text-foreground">
+                        {user.name}
+                      </p>
+                      <p className="truncate text-[11px] text-muted-foreground">
+                        {user.email}
+                      </p>
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                        <span className="rounded-full bg-secondary px-2 py-0.5 text-[10px] font-medium text-foreground">
+                          {user.roleName}
                         </span>
-                      ) : null}
+                        {user.totpEnabled ? (
+                          <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+                            2FA On
+                          </span>
+                        ) : null}
+                      </div>
                     </div>
-                  </div>
-                  <div className="p-1.5 text-xs">
-                    <Link
-                      href="/admin/settings"
-                      onClick={() => setProfileOpen(false)}
-                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-foreground transition-colors hover:bg-secondary"
-                    >
-                      <Settings className="size-3.5 text-muted-foreground" />
-                      <span>Store Settings &amp; 2FA</span>
-                    </Link>
-                    <button
-                      type="button"
-                      disabled={loggingOut}
-                      onClick={() => {
-                        setProfileOpen(false);
-                        void handleLogout();
-                      }}
-                      className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-rose-600 transition-colors hover:bg-rose-500/10 dark:text-rose-400"
-                    >
-                      <LogOut className="size-3.5" />
-                      <span>{loggingOut ? "Signing out..." : "Sign out"}</span>
-                    </button>
-                  </div>
-                </div>
-              </>
-            ) : null}
-
-            {bellOpen ? (
-              <>
-                <div
-                  className="fixed inset-0 z-40"
-                  onClick={() => setBellOpen(false)}
-                />
-                <div className="absolute top-11 right-0 z-50 w-72 overflow-hidden rounded-xl border border-border bg-card shadow-xl">
-                  <div className="flex items-center justify-between border-b border-border px-3.5 py-2.5">
-                    <span className="text-xs font-semibold text-foreground">
-                      Action Queue
-                    </span>
-                    <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                      {totalAlerts} pending
-                    </span>
-                  </div>
-                  <div className="divide-y divide-border/70 text-xs">
-                    {[
-                      {
-                        label: "Pending / Unbooked Orders",
-                        count: liveCounts.unbookedOrders,
-                        href: "/admin/orders?status=confirmed",
-                      },
-                      {
-                        label: "Pending Return Reviews",
-                        count: liveCounts.pendingReturns,
-                        href: "/admin/returns",
-                      },
-                      {
-                        label: "Pending Product Reviews",
-                        count: liveCounts.pendingReviews,
-                        href: "/admin/catalog?tab=reviews",
-                      },
-                      {
-                        label: "Low Stock Variants",
-                        count: liveCounts.lowStockVariants ?? 0,
-                        href: "/admin/catalog?tab=products&low_stock=1",
-                      },
-                    ].map((alert) => (
+                    <div className="p-1.5 text-xs">
                       <Link
-                        key={alert.label}
-                        href={alert.href}
-                        onClick={() => setBellOpen(false)}
-                        className="flex items-center justify-between px-3.5 py-2.5 transition-colors hover:bg-secondary/60"
+                        href="/admin/settings"
+                        onClick={() => setProfileOpen(false)}
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-foreground transition-colors hover:bg-secondary"
                       >
-                        <span className="text-foreground">{alert.label}</span>
-                        <span
-                          className={cn(
-                            "rounded-full px-2 py-0.5 font-mono text-[10.5px] font-semibold tabular-nums",
-                            alert.count > 0
-                              ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
-                              : "bg-secondary text-muted-foreground"
-                          )}
-                        >
-                          {alert.count}
-                        </span>
+                        <Settings className="size-3.5 text-muted-foreground" />
+                        <span>Store Settings &amp; 2FA</span>
                       </Link>
-                    ))}
-                  </div>
-                </div>
-              </>
-            ) : null}
+                      <button
+                        type="button"
+                        disabled={loggingOut}
+                        onClick={() => {
+                          setProfileOpen(false);
+                          void handleLogout();
+                        }}
+                        className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-rose-600 transition-colors hover:bg-rose-500/10 dark:text-rose-400"
+                      >
+                        <LogOut className="size-3.5" />
+                        <span>{loggingOut ? "Signing out..." : "Sign out"}</span>
+                      </button>
+                    </div>
+                  </motion.div>
+                </>
+              ) : null}
+            </AnimatePresence>
+
+            <AnimatePresence>
+              {bellOpen ? (
+                <>
+                  <div
+                    className="fixed inset-0 z-40"
+                    onClick={() => setBellOpen(false)}
+                  />
+                  <motion.div
+                    initial={{ opacity: 0, scale: 0.96, y: -4 }}
+                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    exit={{ opacity: 0, scale: 0.96, y: -4 }}
+                    transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}
+                    className="absolute top-11 right-0 z-50 w-72 origin-top-right overflow-hidden rounded-xl border border-border bg-card shadow-xl"
+                  >
+                    <div className="flex items-center justify-between border-b border-border px-3.5 py-2.5">
+                      <span className="text-xs font-semibold text-foreground">
+                        Action Queue
+                      </span>
+                      <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                        {totalAlerts} pending
+                      </span>
+                    </div>
+                    <div className="divide-y divide-border/70 text-xs">
+                      {[
+                        {
+                          label: "Pending / Unbooked Orders",
+                          count: liveCounts.unbookedOrders,
+                          href: "/admin/orders?status=confirmed",
+                        },
+                        {
+                          label: "Pending Return Reviews",
+                          count: liveCounts.pendingReturns,
+                          href: "/admin/returns",
+                        },
+                        {
+                          label: "Pending Product Reviews",
+                          count: liveCounts.pendingReviews,
+                          href: "/admin/catalog?tab=reviews",
+                        },
+                        {
+                          label: "Low Stock Variants",
+                          count: liveCounts.lowStockVariants ?? 0,
+                          href: "/admin/catalog?tab=products&low_stock=1",
+                        },
+                      ].map((alert) => (
+                        <Link
+                          key={alert.label}
+                          href={alert.href}
+                          onClick={() => setBellOpen(false)}
+                          className="flex items-center justify-between px-3.5 py-2.5 transition-colors hover:bg-secondary/60"
+                        >
+                          <span className="text-foreground">{alert.label}</span>
+                          <span
+                            className={cn(
+                              "rounded-full px-2 py-0.5 font-mono text-[10.5px] font-semibold tabular-nums",
+                              alert.count > 0
+                                ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                                : "bg-secondary text-muted-foreground"
+                            )}
+                          >
+                            {alert.count}
+                          </span>
+                        </Link>
+                      ))}
+                    </div>
+                  </motion.div>
+                </>
+              ) : null}
+            </AnimatePresence>
           </div>
         </header>
 
@@ -656,7 +710,9 @@ export function AdminShell({
         onClose={() => setCmdOpen(false)}
         onToggleTheme={toggleDarkMode}
       />
+      <AdminHealthTracker />
       </div>
     </ToastProvider>
+    </MotionConfig>
   );
 }

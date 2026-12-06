@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { AnimatePresence, motion } from "motion/react";
 import { Copy, Pencil, Percent, Plus, Ticket } from "lucide-react";
 import { adminFetch } from "@/lib/admin-client";
 import { Button } from "@/components/ui/button";
@@ -284,7 +285,15 @@ export default function AdminOffersAndCouponsPage() {
         ]}
       />
 
-      {tab === "offers" ? (
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div
+          key={tab}
+          initial={{ opacity: 0, y: 4 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -4 }}
+          transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}
+        >
+          {tab === "offers" ? (
         <div className="grid gap-6 lg:grid-cols-3">
           <Card>
             <CardHeader>
@@ -891,7 +900,9 @@ export default function AdminOffersAndCouponsPage() {
             </CardContent>
           </Card>
         </div>
-      )}
+          )}
+        </motion.div>
+      </AnimatePresence>
     </div>
   );
 }

@@ -129,6 +129,7 @@ export default function AdminOrdersPage() {
   const [page, setPage] = React.useState(1);
   const [selectedIds, setSelectedIds] = React.useState<string[]>([]);
   const [courierProvider, setCourierProvider] = React.useState("steadfast");
+  const [copiedKey, setCopiedKey] = React.useState<string | null>(null);
   const [createOpen, setCreateOpen] = React.useState(urlNew);
   const [duplicatePrefill, setDuplicatePrefill] =
     React.useState<DuplicateOrderPrefill | null>(null);
@@ -248,8 +249,14 @@ export default function AdminOrdersPage() {
     [allOrders]
   );
 
-  function copyText(text: string, label: string) {
+  function copyText(text: string, label: string, key?: string) {
     void navigator.clipboard?.writeText(text);
+    if (key) {
+      setCopiedKey(key);
+      window.setTimeout(() => {
+        setCopiedKey((prev) => (prev === key ? null : prev));
+      }, 1500);
+    }
     toast.info(`Copied ${label}: ${text}`);
   }
 
@@ -584,6 +591,26 @@ export default function AdminOrdersPage() {
                     <p className="mt-1 text-xs text-muted-foreground">
                       Try clearing filters or click Create Order to add a manual order.
                     </p>
+                    {(statusTab !== "all" ||
+                      search.trim() !== "" ||
+                      paymentFilter !== "all" ||
+                      courierFilter !== "all") ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="mt-3"
+                        onClick={() => {
+                          setStatusTab("all");
+                          setSearch("");
+                          setPaymentFilter("all");
+                          setCourierFilter("all");
+                          setPage(1);
+                        }}
+                      >
+                        Clear filters
+                      </Button>
+                    ) : null}
                   </td>
                 </tr>
               ) : (
@@ -596,7 +623,7 @@ export default function AdminOrdersPage() {
                   return (
                     <tr
                       key={o.id}
-                      className="h-[56px] transition-colors hover:bg-secondary/40"
+                      className="admin-row-hover h-[56px]"
                     >
                       <td className="px-4 py-2.5">
                         <input
@@ -623,10 +650,16 @@ export default function AdminOrdersPage() {
                           <button
                             type="button"
                             title="Copy order number"
-                            onClick={() => copyText(o.orderNumber, "Order #")}
-                            className="cursor-pointer text-muted-foreground hover:text-foreground"
+                            onClick={() =>
+                              copyText(o.orderNumber, "Order #", `order-${o.id}`)
+                            }
+                            className="cursor-pointer text-muted-foreground transition-colors hover:text-foreground"
                           >
-                            <Copy className="size-3" />
+                            {copiedKey === `order-${o.id}` ? (
+                              <CheckCircle2 className="size-3 text-emerald-500" />
+                            ) : (
+                              <Copy className="size-3" />
+                            )}
                           </button>
                         </div>
                         <p
@@ -657,10 +690,15 @@ export default function AdminOrdersPage() {
                         <button
                           type="button"
                           title="Click to copy phone"
-                          onClick={() => copyText(o.customerPhone, "Phone")}
-                          className="cursor-pointer font-mono text-[11px] text-muted-foreground hover:text-foreground"
+                          onClick={() =>
+                            copyText(o.customerPhone, "Phone", `phone-${o.id}`)
+                          }
+                          className="inline-flex cursor-pointer items-center gap-1 font-mono text-[11px] text-muted-foreground transition-colors hover:text-foreground"
                         >
-                          {o.customerPhone}
+                          <span>{o.customerPhone}</span>
+                          {copiedKey === `phone-${o.id}` ? (
+                            <CheckCircle2 className="size-3 text-emerald-500" />
+                          ) : null}
                         </button>
                         {o.internalNotes ? (
                           <p className="mt-0.5 max-w-[200px] truncate text-[10.5px] text-amber-700 dark:text-amber-300">

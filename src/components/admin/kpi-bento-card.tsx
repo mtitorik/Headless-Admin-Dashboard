@@ -34,7 +34,7 @@ export function KpiBentoCard({
   return (
     <div
       className={cn(
-        "flex flex-col justify-between gap-3 rounded-2xl border border-border bg-card p-5 shadow-2xs transition-colors dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04),0_1px_2px_rgba(0,0,0,0.35)]",
+        "group flex flex-col justify-between gap-3 rounded-2xl border border-border bg-card p-5 shadow-2xs transition-all duration-200 hover:-translate-y-0.5 hover:border-foreground/15 hover:shadow-md dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04),0_1px_2px_rgba(0,0,0,0.35)] dark:hover:border-white/15",
         highlight && "ring-1 ring-emerald-500/25 dark:ring-emerald-400/20",
         className
       )}
@@ -44,7 +44,7 @@ export function KpiBentoCard({
           {label}
         </span>
         {Icon ? (
-          <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-secondary text-muted-foreground dark:bg-white/[0.05] dark:ring-1 dark:ring-white/[0.07]">
+          <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-secondary text-muted-foreground transition-transform duration-200 group-hover:scale-105 group-hover:text-foreground dark:bg-white/[0.05] dark:ring-1 dark:ring-white/[0.07]">
             <Icon className="size-4" />
           </div>
         ) : null}

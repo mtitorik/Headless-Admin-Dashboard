@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { ZodError } from "zod";
+import { recordServerCrashNonBlocking } from "@/modules/health/health.service";
 
 export function ok<T>(data: T, status = 200, headers?: HeadersInit) {
   return NextResponse.json({ ok: true, data }, { status, headers });
@@ -44,8 +45,14 @@ export function handleApiError(err: unknown, headers?: HeadersInit) {
       "code" in err && typeof (err as { code?: unknown }).code === "string"
         ? ((err as { code: string }).code)
         : "ERROR";
+    if (status >= 500) {
+      recordServerCrashNonBlocking(err);
+    }
     return fail(err.message, status, code, undefined, headers);
   }
+  recordServerCrashNonBlocking(
+    err instanceof Error ? err : new Error("Internal server error")
+  );
   return fail("Internal server error", 500, "INTERNAL_ERROR", undefined, headers);
 }
 

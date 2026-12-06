@@ -6,3 +6,4 @@ export * from "./customers";
 export * from "./orders";
 export * from "./cms";
 export * from "./analytics";
+export * from "./health";

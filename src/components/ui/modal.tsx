@@ -15,6 +15,15 @@ export function Modal({
   title: string;
   children: React.ReactNode;
 }) {
+  React.useEffect(() => {
+    if (!open) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") onClose();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+
   return (
     <AnimatePresence>
       {open ? (
@@ -23,22 +32,24 @@ export function Modal({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
+            transition={{ duration: 0.16 }}
             onClick={onClose}
-            className="fixed inset-0 bg-zinc-950/40 backdrop-blur-[1px]"
+            className="fixed inset-0 bg-zinc-950/40 backdrop-blur-[2px]"
           />
           <motion.div
             initial={{ opacity: 0, scale: 0.96, y: 8 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, y: 8 }}
-            transition={{ duration: 0.16 }}
-            className="relative z-10 w-full max-w-lg rounded-xl border border-zinc-200 bg-white shadow-xl"
+            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+            className="relative z-10 w-full max-w-lg rounded-2xl border border-border bg-card text-card-foreground shadow-xl"
           >
-            <div className="flex items-center justify-between border-b border-zinc-100 px-5 py-3.5">
-              <h2 className="text-sm font-semibold text-zinc-950">{title}</h2>
+            <div className="flex items-center justify-between border-b border-border px-5 py-3.5">
+              <h2 className="text-sm font-semibold text-foreground">{title}</h2>
               <button
                 type="button"
                 onClick={onClose}
-                className="rounded-md p-1 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900"
+                aria-label="Close modal"
+                className="cursor-pointer rounded-md p-1 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
               >
                 <X className="h-4 w-4" />
               </button>

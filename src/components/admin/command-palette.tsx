@@ -50,6 +50,7 @@ const QUICK_LINKS = [
   { label: "Phone-Linked Wallets", href: "/admin/wallets" },
   { label: "Storefront CMS", href: "/admin/cms" },
   { label: "Analytics & Net Profit", href: "/admin/analytics" },
+  { label: "Site Health & Live Monitor", href: "/admin/health" },
   { label: "Store Settings & 2FA", href: "/admin/settings" },
   { label: "Audit Log", href: "/admin/audit-logs" },
 ];

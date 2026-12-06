@@ -116,3 +116,57 @@
 .admin-dark ::-webkit-scrollbar-thumb:hover {
   background: rgba(255, 255, 255, 0.22);
 }
+
+/* Lightweight GPU-composited shimmer for loading placeholders */
+@keyframes admin-shimmer-sweep {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+.admin-shimmer {
+  position: relative;
+  overflow: hidden;
+  background-color: color-mix(in srgb, var(--bg-subtle) 85%, transparent);
+}
+
+.admin-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 255, 255, 0.35),
+    transparent
+  );
+  animation: admin-shimmer-sweep 1.35s ease-in-out infinite;
+}
+
+.admin-dark .admin-shimmer::after {
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 255, 255, 0.06),
+    transparent
+  );
+}
+
+/* Consistent crisp row hover across data tables */
+.admin-row-hover {
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.admin-row-hover:hover {
+  background-color: color-mix(in srgb, var(--bg-subtle) 65%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-shimmer::after {
+    animation: none;
+  }
+}

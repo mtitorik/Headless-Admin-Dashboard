@@ -23,6 +23,7 @@ import { adminFetch } from "@/lib/admin-client";
 import { Button } from "@/components/ui/button";
 import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { FloatingInput, Input, Select, Textarea } from "@/components/ui/input";
+import { AnimatedCollapse } from "@/components/admin/animated-collapse";
 import { ConfirmDeleteButton } from "@/components/admin/confirm-delete-button";
 import { ImageUploader } from "@/components/admin/image-uploader";
 import { SegmentedTabs } from "@/components/admin/segmented-tabs";
@@ -244,6 +245,7 @@ export default function AdminCatalogPage() {
   const [productSearch, setProductSearch] = React.useState(urlQuery);
   const [lowStockOnly, setLowStockOnly] = React.useState(urlLowStock);
   const [showCreateProduct, setShowCreateProduct] = React.useState(urlNew);
+  const productTitleInputRef = React.useRef<HTMLInputElement | null>(null);
 
   React.useEffect(() => {
     if (urlQuery) setProductSearch(urlQuery);
@@ -613,15 +615,12 @@ export default function AdminCatalogPage() {
               size="sm"
               onClick={() => setShowCreateProduct((prev) => !prev)}
             >
-              {showCreateProduct ? (
-                <>
-                  <ChevronUp className="size-3.5" /> Hide New Product Form
-                </>
-              ) : (
-                <>
-                  <Plus className="size-3.5" /> New Product
-                </>
-              )}
+              <ChevronUp
+                className={`size-3.5 transition-transform duration-200 ${
+                  showCreateProduct ? "rotate-0" : "rotate-180"
+                }`}
+              />
+              {showCreateProduct ? "Hide New Product Form" : "New Product"}
             </Button>
           ) : null}
         </div>
@@ -630,7 +629,10 @@ export default function AdminCatalogPage() {
       {/* ===================== PRODUCTS & VARIANTS TAB ===================== */}
       {tab === "products" ? (
         <div className="space-y-4">
-          {showCreateProduct ? (
+          <AnimatedCollapse
+            open={showCreateProduct}
+            onEntered={() => productTitleInputRef.current?.focus()}
+          >
             <Card>
               <CardHeader className="flex flex-row items-center justify-between">
                 <CardTitle>New Product</CardTitle>
@@ -720,6 +722,7 @@ export default function AdminCatalogPage() {
                   {/* Core Fields with Floating Labels */}
                   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                     <FloatingInput
+                      ref={productTitleInputRef}
                       required
                       label="Product Title *"
                       value={prodForm.title}
@@ -1321,7 +1324,7 @@ export default function AdminCatalogPage() {
                 </form>
               </CardContent>
             </Card>
-          ) : null}
+          </AnimatedCollapse>
 
           {/* Filter & Search Bar */}
           <div className="flex flex-wrap items-center gap-2">
