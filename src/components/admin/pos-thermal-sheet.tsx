@@ -30,14 +30,23 @@ function formatCompactDateTime(iso: string): string {
   return `${date} ${time}`;
 }
 
+export interface PosStoreContactInfo {
+  supportPhone?: string;
+  storeAddress?: string;
+  websiteUrl?: string;
+  taxId?: string;
+}
+
 export function PosThermalSheet({
   orderId,
   data,
   returnWindowDays,
+  storeContact,
 }: {
   orderId: string;
   data: OrderStatusReceiptData;
   returnWindowDays: number;
+  storeContact?: PosStoreContactInfo;
 }) {
   const [rollWidth, setRollWidth] = React.useState<RollWidth>("80");
   const is58 = rollWidth === "58";
@@ -126,6 +135,16 @@ export function PosThermalSheet({
             <p className="mt-0.5 text-[9px] uppercase tracking-[0.18em]">
               POS Cash Receipt
             </p>
+            {storeContact?.supportPhone || storeContact?.websiteUrl ? (
+              <p className="mt-0.5 text-[9px]">
+                {[storeContact.supportPhone, storeContact.websiteUrl]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
+            ) : null}
+            {storeContact?.taxId ? (
+              <p className="text-[8.5px]">BIN: {storeContact.taxId}</p>
+            ) : null}
           </header>
 
           {/* 2. Transaction Metadata (Clean 2-Col Split) */}

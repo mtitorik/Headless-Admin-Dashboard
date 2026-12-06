@@ -49,16 +49,26 @@ function getPaymentStamp(data: OrderStatusReceiptData): {
   return { label: "COD · COLLECT DUE", inverted: false };
 }
 
+export interface StoreContactInfo {
+  supportPhone?: string;
+  supportEmail?: string;
+  storeAddress?: string;
+  websiteUrl?: string;
+  taxId?: string;
+}
+
 export function CashMemoSheet({
   orderId,
   data,
   currencyCode,
   returnWindowDays,
+  storeContact,
 }: {
   orderId: string;
   data: OrderStatusReceiptData;
   currencyCode: string;
   returnWindowDays: number;
+  storeContact?: StoreContactInfo;
 }) {
   const [paperSize, setPaperSize] = React.useState<PaperSize>("a4");
   const isCompact = paperSize === "a5";
@@ -145,7 +155,19 @@ export function CashMemoSheet({
                 </h2>
                 <p className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-zinc-500">
                   Official Cash Memo · {currencyCode}
+                  {storeContact?.taxId ? ` · BIN: ${storeContact.taxId}` : ""}
                 </p>
+                {storeContact?.storeAddress || storeContact?.supportPhone ? (
+                  <p className="mt-0.5 text-[10.5px] text-zinc-600">
+                    {[
+                      storeContact.storeAddress,
+                      storeContact.supportPhone,
+                      storeContact.websiteUrl,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                ) : null}
               </div>
             </div>
           </div>

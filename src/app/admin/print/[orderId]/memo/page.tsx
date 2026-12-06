@@ -18,12 +18,25 @@ export default async function CashMemoPage({
     getStoreSettings(),
   ]);
 
+  const contact = (
+    settings.notificationsConfigJson as {
+      contact?: {
+        supportPhone?: string;
+        supportEmail?: string;
+        storeAddress?: string;
+        websiteUrl?: string;
+        taxId?: string;
+      };
+    } | null
+  )?.contact;
+
   return (
     <CashMemoSheet
       orderId={orderId}
       data={receiptData}
       currencyCode={settings.currencyCode}
       returnWindowDays={settings.returnWindowDays}
+      storeContact={contact}
     />
   );
 }

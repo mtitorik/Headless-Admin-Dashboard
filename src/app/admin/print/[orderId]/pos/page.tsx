@@ -18,11 +18,23 @@ export default async function PosThermalReceiptPage({
     getStoreSettings(),
   ]);
 
+  const contact = (
+    settings.notificationsConfigJson as {
+      contact?: {
+        supportPhone?: string;
+        storeAddress?: string;
+        websiteUrl?: string;
+        taxId?: string;
+      };
+    } | null
+  )?.contact;
+
   return (
     <PosThermalSheet
       orderId={orderId}
       data={receiptData}
       returnWindowDays={settings.returnWindowDays}
+      storeContact={contact}
     />
   );
 }

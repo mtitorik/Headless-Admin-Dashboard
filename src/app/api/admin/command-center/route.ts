@@ -283,7 +283,7 @@ export async function GET(req: NextRequest) {
         detail: "Check promo code end dates and remaining usage caps.",
         count: expiringCoupons,
         actionLabel: "View Coupons",
-        href: "/admin/coupons",
+        href: "/admin/offers?tab=coupons",
       });
     }
 

@@ -432,14 +432,9 @@ export default function AdminCommandCenterPage() {
         attentionItems.length > 0 ? (
           <section className="rounded-xl border border-border bg-card p-5 shadow-2xs dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04),0_1px_2px_rgba(0,0,0,0.35)]">
             <div className="mb-3.5 flex items-center justify-between gap-2">
-              <div>
-                <h2 className="text-sm font-semibold text-foreground">
-                  Action Queue
-                </h2>
-                <p className="text-xs text-muted-foreground">
-                  Pending operational tasks requiring your attention
-                </p>
-              </div>
+              <h2 className="text-sm font-semibold text-foreground">
+                Action Queue
+              </h2>
               <span className="font-mono text-xs font-medium tabular-nums text-muted-foreground">
                 {attentionItems.length} active
               </span>
@@ -538,15 +533,16 @@ export default function AdminCommandCenterPage() {
               <h2 className="text-sm font-semibold text-foreground">
                 Revenue vs. Net Profit Breakdown
               </h2>
-              <p className="text-xs text-muted-foreground">
-                {hoveredBarIdx !== null && profitBars[hoveredBarIdx]
-                  ? `${profitBars[hoveredBarIdx]!.label}: ${profitBars[hoveredBarIdx]!.display} (${
-                      grossSalesNum > 0
-                        ? ((profitBars[hoveredBarIdx]!.val / grossSalesNum) * 100).toFixed(1)
-                        : "0.0"
-                    }% of sales)`
-                  : "Hover any column to inspect exact breakdown"}
-              </p>
+              {hoveredBarIdx !== null && profitBars[hoveredBarIdx] ? (
+                <p className="text-xs text-muted-foreground">
+                  {profitBars[hoveredBarIdx]!.label}:{" "}
+                  {profitBars[hoveredBarIdx]!.display} (
+                  {grossSalesNum > 0
+                    ? ((profitBars[hoveredBarIdx]!.val / grossSalesNum) * 100).toFixed(1)
+                    : "0.0"}
+                  % of sales)
+                </p>
+              ) : null}
             </div>
             <Link
               href="/admin/analytics"
@@ -672,9 +668,6 @@ export default function AdminCommandCenterPage() {
             <h2 className="text-sm font-semibold text-foreground">
               Fulfillment &amp; Retention Health
             </h2>
-            <p className="text-xs text-muted-foreground">
-              Courier delivery success, RTO risk, and repeat phone buyers
-            </p>
           </div>
 
           <div className="flex flex-col items-center justify-center py-2">
@@ -724,15 +717,23 @@ export default function AdminCommandCenterPage() {
               <h2 className="text-sm font-semibold text-foreground">
                 View &amp; Conversion Retention Funnel
               </h2>
-              <p className="text-xs text-muted-foreground">
-                {funnelView === "trend"
-                  ? hoveredTrendIdx !== null && dailyTrend[hoveredTrendIdx]
-                    ? `${dailyTrend[hoveredTrendIdx]!.date} · ${dailyTrend[hoveredTrendIdx]!.views} views · ${dailyTrend[hoveredTrendIdx]!.purchases} purchases`
-                    : "Daily product views & purchases across selected range"
-                  : hoveredFunnelIdx !== null && funnelValues[hoveredFunnelIdx]
-                    ? `${funnelValues[hoveredFunnelIdx]!.stage}: ${funnelValues[hoveredFunnelIdx]!.count} (${funnelValues[hoveredFunnelIdx]!.conv}% step conv)`
-                    : "Stage-by-stage storefront conversion"}
-              </p>
+              {funnelView === "trend" &&
+              hoveredTrendIdx !== null &&
+              dailyTrend[hoveredTrendIdx] ? (
+                <p className="text-xs text-muted-foreground">
+                  {dailyTrend[hoveredTrendIdx]!.date} ·{" "}
+                  {dailyTrend[hoveredTrendIdx]!.views} views ·{" "}
+                  {dailyTrend[hoveredTrendIdx]!.purchases} purchases
+                </p>
+              ) : funnelView === "funnel" &&
+                hoveredFunnelIdx !== null &&
+                funnelValues[hoveredFunnelIdx] ? (
+                <p className="text-xs text-muted-foreground">
+                  {funnelValues[hoveredFunnelIdx]!.stage}:{" "}
+                  {funnelValues[hoveredFunnelIdx]!.count} (
+                  {funnelValues[hoveredFunnelIdx]!.conv}% step conv)
+                </p>
+              ) : null}
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <SegmentedTabs
@@ -1025,14 +1026,9 @@ export default function AdminCommandCenterPage() {
         {/* Top Performers */}
         <div className="flex flex-col justify-between gap-4 rounded-xl border border-border bg-card p-5 shadow-2xs dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04),0_1px_2px_rgba(0,0,0,0.35)] lg:col-span-5">
           <div className="flex items-center justify-between">
-            <div>
-              <h2 className="text-sm font-semibold text-foreground">
-                Top Performers
-              </h2>
-              <p className="text-xs text-muted-foreground">
-                Leading products and category for the selected period
-              </p>
-            </div>
+            <h2 className="text-sm font-semibold text-foreground">
+              Top Performers
+            </h2>
             <Link
               href="/admin/analytics"
               className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground"

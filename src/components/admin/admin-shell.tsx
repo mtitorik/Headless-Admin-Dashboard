@@ -25,7 +25,6 @@ import {
   ShoppingCart,
   Star,
   Sun,
-  Ticket,
   Wallet,
   X,
 } from "lucide-react";
@@ -114,14 +113,8 @@ const NAV_GROUPS: NavGroup[] = [
       {
         href: "/admin/offers",
         matchPath: "/admin/offers",
-        label: "Offers",
+        label: "Offers & Coupons",
         icon: Percent,
-      },
-      {
-        href: "/admin/coupons",
-        matchPath: "/admin/coupons",
-        label: "Coupons",
-        icon: Ticket,
       },
       {
         href: "/admin/wallets",
@@ -168,8 +161,8 @@ const PAGE_TITLES: Record<string, string> = {
   "/admin/returns": "Returns",
   "/admin/catalog": "Catalog",
   "/admin/collections": "Collections",
-  "/admin/offers": "Offers",
-  "/admin/coupons": "Coupons",
+  "/admin/offers": "Offers & Coupons",
+  "/admin/coupons": "Offers & Coupons",
   "/admin/wallets": "Wallets",
   "/admin/cms": "CMS",
   "/admin/analytics": "Analytics",
