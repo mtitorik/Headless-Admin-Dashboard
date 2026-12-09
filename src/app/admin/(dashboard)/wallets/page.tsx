@@ -7,6 +7,7 @@ import { adminFetch } from "@/lib/admin-client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input, Select } from "@/components/ui/input";
+import { BentoGrid } from "@/components/admin/bento-grid";
 import { KpiBentoCard } from "@/components/admin/kpi-bento-card";
 import { StatusBadge } from "@/components/admin/status-badge";
 
@@ -251,7 +252,7 @@ export default function AdminWalletsPage() {
         </div>
       ) : null}
 
-      <div className="grid gap-5 lg:grid-cols-3">
+      <BentoGrid className="[&>*:first-child]:md:col-span-2 [&>*:first-child]:xl:col-span-4 [&>*:last-child]:md:col-span-4 [&>*:last-child]:xl:col-span-8">
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
@@ -349,7 +350,7 @@ export default function AdminWalletsPage() {
             </table>
           </CardContent>
         </Card>
-      </div>
+      </BentoGrid>
     </div>
   );
 }

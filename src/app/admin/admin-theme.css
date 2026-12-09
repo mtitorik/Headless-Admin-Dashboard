@@ -238,8 +238,21 @@
   container-type: inline-size;
 }
 
-@media (min-width: 768px) {
-  .admin-widget-container {
-    container-type: size;
+.react-grid-item .admin-widget-container {
+  container-type: size;
+}
+
+.react-grid-item .admin-widget-container[data-scrollable="true"] {
+  overflow: auto;
+  scrollbar-width: none;
+}
+
+.react-grid-item .admin-widget-container[data-scrollable="false"] {
+  overflow: hidden;
+}
+
+@supports not (scrollbar-width: none) {
+  .react-grid-item .admin-widget-container[data-scrollable="true"]::-webkit-scrollbar {
+    display: none;
   }
 }

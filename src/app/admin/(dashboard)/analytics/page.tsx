@@ -1,11 +1,11 @@
 "use client";
 
 import * as React from "react";
-import { Plus, Trash2 } from "lucide-react";
 import { adminFetch } from "@/lib/admin-client";
-import { Button } from "@/components/ui/button";
 import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { AdSpendSection } from "@/components/admin/analytics/ad-spend-section";
+import { BentoGrid } from "@/components/admin/bento-grid";
 import {
   InteractiveInsightDonut,
   type InsightDonutAnchorCard,
@@ -368,9 +368,9 @@ export default function AdminAnalyticsPage() {
       />
 
       {/* Merchandising, Category & Offer Performance Leaderboards */}
-      <div className="grid gap-6 lg:grid-cols-12">
+      <BentoGrid>
         {/* Top Products Leaderboard */}
-        <Card className="lg:col-span-6">
+        <Card className="col-span-1 md:col-span-3 xl:col-span-6">
           <CardHeader className="flex-row flex-wrap items-center justify-between gap-2">
             <CardTitle>Top Products</CardTitle>
             <SegmentedTabs
@@ -437,7 +437,7 @@ export default function AdminAnalyticsPage() {
         </Card>
 
         {/* Top Categories Leaderboard */}
-        <Card className="lg:col-span-6">
+        <Card className="col-span-1 md:col-span-3 xl:col-span-6">
           <CardHeader className="flex-row flex-wrap items-center justify-between gap-2">
             <CardTitle>Top Categories</CardTitle>
             <SegmentedTabs
@@ -496,7 +496,7 @@ export default function AdminAnalyticsPage() {
         </Card>
 
         {/* Offers & Coupons Performance */}
-        <Card className="lg:col-span-12">
+        <Card className="col-span-1 md:col-span-6 xl:col-span-12">
           <CardHeader>
             <CardTitle>Offer &amp; Coupon Performance</CardTitle>
           </CardHeader>
@@ -566,118 +566,20 @@ export default function AdminAnalyticsPage() {
             </div>
           </CardContent>
         </Card>
-      </div>
+      </BentoGrid>
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        <Card>
-          <CardHeader>
-            <CardTitle>Log Daily Ad Spend</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <form onSubmit={handleAddSpend} className="space-y-3">
-              <Input
-                type="date"
-                required
-                value={spendForm.spendDate}
-                onChange={(e) =>
-                  setSpendForm({ ...spendForm, spendDate: e.target.value })
-                }
-              />
-              <Input
-                required
-                placeholder="Channel / utm_source (e.g. facebook, google)"
-                value={spendForm.channel}
-                onChange={(e) =>
-                  setSpendForm({ ...spendForm, channel: e.target.value })
-                }
-              />
-              <Input
-                placeholder="Campaign Name (optional)"
-                value={spendForm.campaignName}
-                onChange={(e) =>
-                  setSpendForm({ ...spendForm, campaignName: e.target.value })
-                }
-              />
-              <Input
-                required
-                type="number"
-                step="0.01"
-                placeholder="Amount (৳)"
-                value={spendForm.amount}
-                onChange={(e) =>
-                  setSpendForm({ ...spendForm, amount: e.target.value })
-                }
-              />
-              <Button type="submit" className="w-full">
-                <Plus className="h-4 w-4" /> Log Ad Spend
-              </Button>
-            </form>
-          </CardContent>
-        </Card>
-
-        <Card className="flex flex-col lg:col-span-2">
-          <CardHeader className="flex-row flex-wrap items-center justify-between gap-2">
-            <div>
-              <CardTitle>Recent Ad Spend Logs ({adLogs.length})</CardTitle>
-              <p className="text-xs tabular-nums text-muted-foreground">
-                Total in view: ৳
-                {adLogs
-                  .reduce((sum, l) => sum + Number.parseFloat(l.amount || "0"), 0)
-                  .toLocaleString("en-US", {
-                    minimumFractionDigits: 2,
-                    maximumFractionDigits: 2,
-                  })}
-              </p>
-            </div>
-            <SegmentedTabs
-              layoutId="ad-spend-range"
-              value={adSpendRange}
-              onChange={setAdSpendRange}
-              items={[
-                { value: "7", label: "7D" },
-                { value: "30", label: "30D" },
-                { value: "90", label: "90D" },
-                { value: "all", label: "View All" },
-              ]}
-            />
-          </CardHeader>
-          <CardContent className="max-h-[340px] space-y-2 overflow-y-auto text-xs">
-            {adLogs.length === 0 ? (
-              <p className="text-muted-foreground">No ad spend entries yet.</p>
-            ) : (
-              adLogs.map((log) => (
-                <div
-                  key={log.id}
-                  className="flex items-center justify-between rounded-xl border border-border bg-secondary/40 px-3 py-2"
-                >
-                  <div className="flex items-center gap-2">
-                    <span className="tabular-nums text-muted-foreground">{log.spendDate}</span>
-                    <Badge variant="secondary">{log.channel}</Badge>
-                    {log.campaignName ? (
-                      <span className="text-foreground">{log.campaignName}</span>
-                    ) : null}
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-semibold tabular-nums text-foreground">৳{log.amount}</span>
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      onClick={async () => {
-                        await adminFetch(`/api/admin/ad-spend/${log.id}`, {
-                          method: "DELETE",
-                        });
-                        await load();
-                      }}
-                    >
-                      <Trash2 className="h-3.5 w-3.5 text-muted-foreground" />
-                    </Button>
-                  </div>
-                </div>
-              ))
-            )}
-          </CardContent>
-        </Card>
-      </div>
+      <AdSpendSection
+        spendForm={spendForm}
+        onSpendFormChange={setSpendForm}
+        onAddSpend={handleAddSpend}
+        adLogs={adLogs}
+        adSpendRange={adSpendRange}
+        onRangeChange={setAdSpendRange}
+        onDeleteLog={async (id) => {
+          await adminFetch(`/api/admin/ad-spend/${id}`, { method: "DELETE" });
+          await load();
+        }}
+      />
     </div>
   );
 }

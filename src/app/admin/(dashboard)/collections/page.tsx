@@ -6,6 +6,7 @@ import { adminFetch } from "@/lib/admin-client";
 import { Button } from "@/components/ui/button";
 import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { FloatingInput, Select, Textarea } from "@/components/ui/input";
+import { BentoGrid } from "@/components/admin/bento-grid";
 import { ConfirmDeleteButton } from "@/components/admin/confirm-delete-button";
 import { useToast } from "@/components/admin/toast";
 
@@ -109,7 +110,7 @@ export default function AdminCollectionsPage() {
   }
 
   return (
-    <div className="grid gap-6 lg:grid-cols-3">
+    <BentoGrid className="[&>*:first-child]:md:col-span-2 [&>*:first-child]:xl:col-span-4 [&>*:last-child]:md:col-span-4 [&>*:last-child]:xl:col-span-8">
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
@@ -290,6 +291,6 @@ export default function AdminCollectionsPage() {
           )}
         </CardContent>
       </Card>
-    </div>
+    </BentoGrid>
   );
 }

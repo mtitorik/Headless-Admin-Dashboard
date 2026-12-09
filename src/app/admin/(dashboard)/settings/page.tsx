@@ -20,83 +20,21 @@ import { adminFetch } from "@/lib/admin-client";
 import { Button } from "@/components/ui/button";
 import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { FloatingInput, Input, Select } from "@/components/ui/input";
+import { BentoGrid } from "@/components/admin/bento-grid";
 import { ConfirmDeleteButton } from "@/components/admin/confirm-delete-button";
+import {
+  CheckoutRulesBox,
+  CurrencySettingsBox,
+  LoyaltyCoinsBox,
+  ReturnsPolicyBox,
+  Staff2faBox,
+} from "@/components/admin/settings/core-policy-boxes";
+import type {
+  ExtendedSettingsConfig,
+  ShippingZoneRow,
+  StoreSettings,
+} from "@/components/admin/settings/settings-types";
 import { useToast } from "@/components/admin/toast";
-
-interface ExtendedSettingsConfig {
-  contact?: {
-    supportPhone?: string;
-    supportEmail?: string;
-    storeAddress?: string;
-    websiteUrl?: string;
-    taxId?: string;
-  };
-  notifications?: {
-    smsOrderConfirmed?: boolean;
-    smsShipped?: boolean;
-    smsDelivered?: boolean;
-    smsReturnResolved?: boolean;
-    lowStockAlertEmail?: string;
-  };
-  payments?: {
-    codEnabled?: boolean;
-    bkashEnabled?: boolean;
-    nagadEnabled?: boolean;
-    cardEnabled?: boolean;
-    maxCodAmount?: string;
-    minOrderAmount?: string;
-  };
-  couriers?: {
-    defaultCourier?: "steadfast" | "pathao" | "redx" | "mock";
-    pickupAddress?: string;
-    steadfastKey?: string;
-    pathaoStoreId?: string;
-    redxToken?: string;
-  };
-  tax?: {
-    vatRatePct?: string;
-    vatInclusive?: boolean;
-    orderPrefix?: string;
-  };
-  storefront?: {
-    facebookPixelId?: string;
-    gtmId?: string;
-    defaultSeoTitle?: string;
-    maintenanceMode?: boolean;
-    maintenanceMessage?: string;
-  };
-}
-
-interface StoreSettings {
-  storeName: string;
-  currencyCode: string;
-  currencySymbol: string;
-  stockReservationMinutes: number;
-  requirePrepaidDeliveryFee: boolean;
-  refundsEnabled: boolean;
-  returnWindowDays: number;
-  coinsPerCurrencyUnit: string;
-  coinRedemptionValue: string;
-  notificationsConfigJson?: ExtendedSettingsConfig;
-}
-
-interface ShippingRateRow {
-  id: string;
-  name: string;
-  rateType: "flat" | "weight_based";
-  baseFee: string;
-  perKgFee: string | null;
-  freeAboveAmount: string | null;
-  isActive: boolean;
-}
-
-interface ShippingZoneRow {
-  id: string;
-  name: string;
-  regionsJson: string[];
-  isActive: boolean;
-  rates: ShippingRateRow[];
-}
 
 export default function AdminSettingsPage() {
   const toast = useToast();
@@ -344,335 +282,90 @@ export default function AdminSettingsPage() {
 
   return (
     <div className="space-y-6">
-      {/* Row 1: Modular Setting Boxes (1 Box per Setting Type) */}
-      <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
-        {/* Box 1: Currency */}
-        <Card className="flex flex-col justify-between">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Coins className="size-4 text-muted-foreground" />
-              Currency
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="flex-1">
-            {!settings ? (
-              <div className="h-32 animate-pulse rounded-xl bg-secondary/50" />
-            ) : (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void savePartialSettings(
-                    "currency",
-                    {
-                      currencyCode: settings.currencyCode,
-                      currencySymbol: settings.currencySymbol,
-                    },
-                    "Currency settings updated."
-                  );
-                }}
-                className="flex h-full flex-col justify-between gap-4"
-              >
-                <div className="grid grid-cols-2 gap-2">
-                  <FloatingInput
-                    required
-                    label="Currency Code *"
-                    value={settings.currencyCode}
-                    onChange={(e) =>
-                      setSettings({
-                        ...settings,
-                        currencyCode: e.target.value.toUpperCase(),
-                      })
-                    }
-                  />
-                  <FloatingInput
-                    required
-                    label="Symbol *"
-                    value={settings.currencySymbol}
-                    onChange={(e) =>
-                      setSettings({
-                        ...settings,
-                        currencySymbol: e.target.value,
-                      })
-                    }
-                  />
-                </div>
-                <Button
-                  type="submit"
-                  size="sm"
-                  disabled={savingSection === "currency"}
-                >
-                  {savingSection === "currency" ? "Saving..." : "Save Currency"}
-                </Button>
-              </form>
-            )}
-          </CardContent>
-        </Card>
+      {/* Row 1: Modular Bento Setting Boxes */}
+      <BentoGrid>
+        <CurrencySettingsBox
+          settings={settings}
+          onChange={setSettings}
+          saving={savingSection === "currency"}
+          onSave={() =>
+            settings &&
+            void savePartialSettings(
+              "currency",
+              {
+                currencyCode: settings.currencyCode,
+                currencySymbol: settings.currencySymbol,
+              },
+              "Currency settings updated."
+            )
+          }
+        />
+        <CheckoutRulesBox
+          settings={settings}
+          onChange={setSettings}
+          saving={savingSection === "checkout"}
+          onSave={() =>
+            settings &&
+            void savePartialSettings(
+              "checkout",
+              {
+                stockReservationMinutes: settings.stockReservationMinutes,
+                requirePrepaidDeliveryFee: settings.requirePrepaidDeliveryFee,
+              },
+              "Checkout rules updated."
+            )
+          }
+        />
+        <ReturnsPolicyBox
+          settings={settings}
+          onChange={setSettings}
+          saving={savingSection === "returns"}
+          onSave={() =>
+            settings &&
+            void savePartialSettings(
+              "returns",
+              {
+                returnWindowDays: settings.returnWindowDays,
+                refundsEnabled: settings.refundsEnabled,
+              },
+              "Return & refund policy updated."
+            )
+          }
+        />
+        <LoyaltyCoinsBox
+          settings={settings}
+          sym={sym}
+          onChange={setSettings}
+          saving={savingSection === "loyalty"}
+          onSave={() =>
+            settings &&
+            void savePartialSettings(
+              "loyalty",
+              {
+                coinsPerCurrencyUnit: settings.coinsPerCurrencyUnit,
+                coinRedemptionValue: settings.coinRedemptionValue,
+              },
+              "Loyalty coin rates updated."
+            )
+          }
+        />
+        <Staff2faBox
+          totpEnabled={totpEnabled}
+          totpSetup={totpSetup}
+          totpCode={totpCode}
+          onTotpCodeChange={setTotpCode}
+          onStartTotp={() => void startTotp()}
+          onConfirmTotp={(e) => void confirmTotp(e)}
+          onCancelSetup={() => {
+            setTotpSetup(null);
+            setTotpCode("");
+          }}
+          onDisableTotp={() => void disableTotp()}
+        />
+      </BentoGrid>
 
-        {/* Box 2: Checkout & Stock Reservation */}
-        <Card className="flex flex-col justify-between">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <ShoppingCart className="size-4 text-muted-foreground" />
-              Checkout &amp; COD Rules
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="flex-1">
-            {!settings ? (
-              <div className="h-32 animate-pulse rounded-xl bg-secondary/50" />
-            ) : (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void savePartialSettings(
-                    "checkout",
-                    {
-                      stockReservationMinutes: settings.stockReservationMinutes,
-                      requirePrepaidDeliveryFee:
-                        settings.requirePrepaidDeliveryFee,
-                    },
-                    "Checkout rules updated."
-                  );
-                }}
-                className="flex h-full flex-col justify-between gap-4"
-              >
-                <div className="space-y-3">
-                  <FloatingInput
-                    required
-                    type="number"
-                    min={1}
-                    label="Stock Reservation Timer (Minutes) *"
-                    value={settings.stockReservationMinutes}
-                    onChange={(e) =>
-                      setSettings({
-                        ...settings,
-                        stockReservationMinutes: Number(e.target.value),
-                      })
-                    }
-                  />
-                  <label className="flex items-center gap-2.5 rounded-xl border border-border bg-secondary/30 px-3 py-2.5 text-xs font-medium text-foreground">
-                    <input
-                      type="checkbox"
-                      checked={settings.requirePrepaidDeliveryFee}
-                      onChange={(e) =>
-                        setSettings({
-                          ...settings,
-                          requirePrepaidDeliveryFee: e.target.checked,
-                        })
-                      }
-                    />
-                    Require Prepaid Delivery Fee on COD
-                  </label>
-                </div>
-                <Button
-                  type="submit"
-                  size="sm"
-                  disabled={savingSection === "checkout"}
-                >
-                  {savingSection === "checkout" ? "Saving..." : "Save Checkout"}
-                </Button>
-              </form>
-            )}
-          </CardContent>
-        </Card>
-
-        {/* Box 3: Returns & Refunds Policy */}
-        <Card className="flex flex-col justify-between">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <RotateCcw className="size-4 text-muted-foreground" />
-              Returns &amp; Refunds
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="flex-1">
-            {!settings ? (
-              <div className="h-32 animate-pulse rounded-xl bg-secondary/50" />
-            ) : (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void savePartialSettings(
-                    "returns",
-                    {
-                      returnWindowDays: settings.returnWindowDays,
-                      refundsEnabled: settings.refundsEnabled,
-                    },
-                    "Return & refund policy updated."
-                  );
-                }}
-                className="flex h-full flex-col justify-between gap-4"
-              >
-                <div className="space-y-3">
-                  <FloatingInput
-                    required
-                    type="number"
-                    min={0}
-                    label="Return Window (Days) *"
-                    value={settings.returnWindowDays}
-                    onChange={(e) =>
-                      setSettings({
-                        ...settings,
-                        returnWindowDays: Number(e.target.value),
-                      })
-                    }
-                  />
-                  <label className="flex items-center gap-2.5 rounded-xl border border-border bg-secondary/30 px-3 py-2.5 text-xs font-medium text-foreground">
-                    <input
-                      type="checkbox"
-                      checked={settings.refundsEnabled}
-                      onChange={(e) =>
-                        setSettings({
-                          ...settings,
-                          refundsEnabled: e.target.checked,
-                        })
-                      }
-                    />
-                    Enable Refunds (Credit / Manual Payout)
-                  </label>
-                </div>
-                <Button
-                  type="submit"
-                  size="sm"
-                  disabled={savingSection === "returns"}
-                >
-                  {savingSection === "returns" ? "Saving..." : "Save Returns"}
-                </Button>
-              </form>
-            )}
-          </CardContent>
-        </Card>
-
-        {/* Box 4: Loyalty Coins & Rewards */}
-        <Card className="flex flex-col justify-between">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Coins className="size-4 text-muted-foreground" />
-              Loyalty Coins &amp; Rewards
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="flex-1">
-            {!settings ? (
-              <div className="h-32 animate-pulse rounded-xl bg-secondary/50" />
-            ) : (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void savePartialSettings(
-                    "loyalty",
-                    {
-                      coinsPerCurrencyUnit: settings.coinsPerCurrencyUnit,
-                      coinRedemptionValue: settings.coinRedemptionValue,
-                    },
-                    "Loyalty coin rates updated."
-                  );
-                }}
-                className="flex h-full flex-col justify-between gap-4"
-              >
-                <div className="space-y-3">
-                  <FloatingInput
-                    required
-                    label={`Coins Earned per ${sym}1 *`}
-                    value={settings.coinsPerCurrencyUnit}
-                    onChange={(e) =>
-                      setSettings({
-                        ...settings,
-                        coinsPerCurrencyUnit: e.target.value,
-                      })
-                    }
-                  />
-                  <FloatingInput
-                    required
-                    label={`1 Coin Redemption Value (${sym}) *`}
-                    value={settings.coinRedemptionValue}
-                    onChange={(e) =>
-                      setSettings({
-                        ...settings,
-                        coinRedemptionValue: e.target.value,
-                      })
-                    }
-                  />
-                </div>
-                <Button
-                  type="submit"
-                  size="sm"
-                  disabled={savingSection === "loyalty"}
-                >
-                  {savingSection === "loyalty" ? "Saving..." : "Save Loyalty"}
-                </Button>
-              </form>
-            )}
-          </CardContent>
-        </Card>
-
-        {/* Box 5: Staff 2FA Security */}
-        <Card className="flex flex-col justify-between md:col-span-2 xl:col-span-2">
-          <CardHeader>
-            <div className="flex items-center justify-between">
-              <CardTitle className="flex items-center gap-2">
-                <ShieldCheck className="size-4 text-muted-foreground" />
-                Staff 2FA Security (TOTP)
-              </CardTitle>
-              <Badge variant={totpEnabled ? "success" : "secondary"}>
-                {totpEnabled ? "Enabled" : "Disabled"}
-              </Badge>
-            </div>
-          </CardHeader>
-          <CardContent className="space-y-3 text-xs text-muted-foreground">
-            {totpEnabled ? (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-secondary/30 p-3.5">
-                <p className="text-foreground">
-                  Your account requires a 6-digit TOTP authenticator code at sign-in.
-                </p>
-                <Button variant="destructive" size="sm" onClick={disableTotp}>
-                  Disable 2FA
-                </Button>
-              </div>
-            ) : totpSetup ? (
-              <form onSubmit={confirmTotp} className="space-y-3">
-                <p>Add this Base32 secret to Google Authenticator or 1Password:</p>
-                <code className="block break-all rounded-xl border border-border bg-secondary p-2.5 font-mono text-[11px] text-foreground">
-                  {totpSetup.secret}
-                </code>
-                <div className="flex flex-wrap gap-2">
-                  <Input
-                    required
-                    maxLength={6}
-                    className="max-w-48 font-mono"
-                    placeholder="6-digit code"
-                    value={totpCode}
-                    onChange={(e) => setTotpCode(e.target.value)}
-                  />
-                  <Button type="submit" size="sm">
-                    Verify &amp; Enable 2FA
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      setTotpSetup(null);
-                      setTotpCode("");
-                    }}
-                  >
-                    Cancel
-                  </Button>
-                </div>
-              </form>
-            ) : (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-secondary/30 p-3.5">
-                <p>
-                  Protect your staff login with RFC 6238 time-based one-time passwords.
-                </p>
-                <Button variant="outline" size="sm" onClick={startTotp}>
-                  Setup TOTP 2FA
-                </Button>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Row 2: Delivery Charges (Dedicated Boxes per Action + Live Zones) */}
-      <div className="grid gap-6 lg:grid-cols-3">
+      {/* Row 2: Delivery Charges (Dedicated Bento Boxes + Live Zones) */}
+      <BentoGrid className="[&>*]:md:col-span-3 [&>*]:xl:col-span-4">
         {/* Box 6: Quick Inside / Outside <Any Location> Pair */}
         <Card>
           <CardHeader>
@@ -969,9 +662,9 @@ export default function AdminSettingsPage() {
             )}
           </CardContent>
         </Card>
-      </div>
+      </BentoGrid>
       {/* Row 3: Receipt Contact, Notifications, Payments, Couriers, Tax & Tracking */}
-      <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
+      <BentoGrid className="[&>*]:md:col-span-3 [&>*]:xl:col-span-4">
         {/* Box 9: Receipt & Invoice Contact Info */}
         <Card className="flex flex-col justify-between">
           <CardHeader>
@@ -1503,7 +1196,7 @@ export default function AdminSettingsPage() {
             </form>
           </CardContent>
         </Card>
-      </div>
+      </BentoGrid>
     </div>
   );
 }

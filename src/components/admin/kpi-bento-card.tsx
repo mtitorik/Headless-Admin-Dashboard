@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { RollingNumber } from "@/components/admin/rolling-number";
 import { cn } from "@/lib/utils";
 
 export interface KpiTrendPoint {
@@ -111,7 +112,7 @@ export function KpiBentoCard({
       {/* Middle Row: Clean Metric Value (Left) + Minimal Curved Line Sparkline (Right) */}
       <div className="flex min-h-0 flex-1 items-center justify-between gap-[clamp(10px,4cqw,24px)]">
         <p className="min-w-0 truncate text-[clamp(20px,min(11cqw,22cqh),56px)] font-normal leading-none tracking-[-0.03em] tabular-nums text-foreground">
-          {value}
+          <RollingNumber value={value} />
         </p>
 
         {pts.length > 0 ? (

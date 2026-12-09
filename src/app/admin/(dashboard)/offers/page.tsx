@@ -8,6 +8,7 @@ import { adminFetch } from "@/lib/admin-client";
 import { Button } from "@/components/ui/button";
 import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { FloatingInput, Input, Select } from "@/components/ui/input";
+import { BentoGrid } from "@/components/admin/bento-grid";
 import { ConfirmDeleteButton } from "@/components/admin/confirm-delete-button";
 import { SegmentedTabs } from "@/components/admin/segmented-tabs";
 import { useToast } from "@/components/admin/toast";
@@ -294,7 +295,7 @@ export default function AdminOffersAndCouponsPage() {
           transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}
         >
           {tab === "offers" ? (
-        <div className="grid gap-6 lg:grid-cols-3">
+        <BentoGrid className="[&>*:first-child]:md:col-span-2 [&>*:first-child]:xl:col-span-4 [&>*:last-child]:md:col-span-4 [&>*:last-child]:xl:col-span-8">
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
@@ -577,9 +578,9 @@ export default function AdminOffersAndCouponsPage() {
               )}
             </CardContent>
           </Card>
-        </div>
+        </BentoGrid>
       ) : (
-        <div className="grid gap-6 lg:grid-cols-3">
+        <BentoGrid className="[&>*:first-child]:md:col-span-2 [&>*:first-child]:xl:col-span-4 [&>*:last-child]:md:col-span-4 [&>*:last-child]:xl:col-span-8">
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
@@ -899,7 +900,7 @@ export default function AdminOffersAndCouponsPage() {
               )}
             </CardContent>
           </Card>
-        </div>
+        </BentoGrid>
           )}
         </motion.div>
       </AnimatePresence>
