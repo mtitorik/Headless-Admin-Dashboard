@@ -17,6 +17,7 @@ import {
 import { AppError } from "@/lib/api-response";
 import { writeAuditLog } from "@/lib/audit";
 import { normalizePhone } from "@/lib/phone";
+import { invalidateCache } from "@/lib/ttl-cache";
 import { toNumericString } from "@/lib/utils";
 import {
   calculateShippingFee,
@@ -37,6 +38,12 @@ import {
   type OrderStatusReceiptData,
   type ReceiptMode,
 } from "./receipt-mapper";
+
+function invalidateOrderCaches() {
+  invalidateCache("analytics:");
+  invalidateCache("command-center:");
+  invalidateCache("admin:sidebar-counts");
+}
 
 export async function listAdminOrders(statusFilter?: string) {
   const allOrders = await db
@@ -227,7 +234,7 @@ export async function updateAdminOrder(
   },
   ctx: { staffUserId: string; ipAddress?: string }
 ) {
-  return withTransaction(async (tx) => {
+  const updated = await withTransaction(async (tx) => {
     const [before] = await tx
       .select()
       .from(orders)
@@ -275,6 +282,8 @@ export async function updateAdminOrder(
 
     return after!;
   });
+  invalidateOrderCaches();
+  return updated;
 }
 
 /**
@@ -289,7 +298,7 @@ export async function confirmRtoRestockInspection(
   },
   ctx: { staffUserId: string; ipAddress?: string }
 ) {
-  return withTransaction(async (tx) => {
+  const result = await withTransaction(async (tx) => {
     const [order] = await tx
       .select()
       .from(orders)
@@ -365,6 +374,8 @@ export async function confirmRtoRestockInspection(
 
     return { order: updatedOrder!, restockedSummary };
   });
+  invalidateOrderCaches();
+  return result;
 }
 
 export const adminCreateOrderSchema = z.object({
@@ -489,7 +500,7 @@ export async function createAdminManualOrder(
     .map(([variantId, quantity]) => ({ variantId, quantity }))
     .sort((a, b) => a.variantId.localeCompare(b.variantId));
 
-  return withTransaction(async (tx) => {
+  const created = await withTransaction(async (tx) => {
     const defaultWh = await getDefaultWarehouse(tx);
 
     // Link existing customer or register a customer profile for this phone
@@ -744,4 +755,6 @@ export async function createAdminManualOrder(
 
     return createdOrder!;
   });
+  invalidateOrderCaches();
+  return created;
 }

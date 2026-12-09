@@ -186,10 +186,12 @@ export async function GET(req: NextRequest) {
               `)
             : Promise.resolve(emptyRows),
           needsKpiTrends
-            ? db.execute(sql`
+            ? (() => {
+                const lookbackDays = Math.max(0, days - 1);
+                return db.execute(sql`
                 WITH days AS (
                   SELECT generate_series(
-                    CURRENT_DATE - INTERVAL '29 days',
+                    CURRENT_DATE - (${lookbackDays} * INTERVAL '1 day'),
                     CURRENT_DATE,
                     INTERVAL '1 day'
                   )::date AS day
@@ -203,7 +205,7 @@ export async function GET(req: NextRequest) {
                     COUNT(*) FILTER (WHERE o.order_status = 'delivered')::int AS delivered_count,
                     COUNT(*) FILTER (WHERE o.order_status IN ('delivered', 'returned', 'pending_restock_inspection'))::int AS terminal_count
                   FROM orders o
-                  WHERE o.created_at >= CURRENT_DATE - INTERVAL '29 days'
+                  WHERE o.created_at >= CURRENT_DATE - (${lookbackDays} * INTERVAL '1 day')
                   GROUP BY 1
                 ),
                 daily_margin AS (
@@ -212,7 +214,7 @@ export async function GET(req: NextRequest) {
                     COALESCE(SUM(oi.line_total::numeric - (oi.cost_price_snapshot::numeric * oi.quantity)), 0) AS gross_profit
                   FROM order_items oi
                   INNER JOIN orders o ON o.id = oi.order_id
-                  WHERE o.created_at >= CURRENT_DATE - INTERVAL '29 days'
+                  WHERE o.created_at >= CURRENT_DATE - (${lookbackDays} * INTERVAL '1 day')
                     AND o.order_status NOT IN ('cancelled', 'returned', 'pending_restock_inspection')
                   GROUP BY 1
                 ),
@@ -221,7 +223,7 @@ export async function GET(req: NextRequest) {
                     spend_date::date AS day,
                     COALESCE(SUM(amount::numeric), 0) AS ad_spend
                   FROM ad_spend_logs
-                  WHERE spend_date >= CURRENT_DATE - INTERVAL '29 days'
+                  WHERE spend_date >= CURRENT_DATE - (${lookbackDays} * INTERVAL '1 day')
                   GROUP BY 1
                 ),
                 daily_views AS (
@@ -229,7 +231,7 @@ export async function GET(req: NextRequest) {
                     created_at::date AS day,
                     COUNT(*) FILTER (WHERE event_type = 'product_view')::int AS views
                   FROM analytics_events
-                  WHERE created_at >= CURRENT_DATE - INTERVAL '29 days'
+                  WHERE created_at >= CURRENT_DATE - (${lookbackDays} * INTERVAL '1 day')
                   GROUP BY 1
                 )
                 SELECT
@@ -248,7 +250,8 @@ export async function GET(req: NextRequest) {
                 LEFT JOIN daily_ads da ON da.day = d.day
                 LEFT JOIN daily_views dv ON dv.day = d.day
                 ORDER BY d.day ASC
-              `)
+              `);
+              })()
             : Promise.resolve(emptyRows),
           needsRecentOrders
             ? db

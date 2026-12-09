@@ -23,7 +23,6 @@ import {
 import { adminFetch } from "@/lib/admin-client";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
-import { FloatingBulkDock } from "@/components/admin/floating-bulk-dock";
 import {
   CreateOrderDrawer,
   type CreatedManualOrder,
@@ -211,7 +210,6 @@ export default function AdminOrdersPage() {
   const [paymentFilter, setPaymentFilter] = React.useState("all");
   const [courierFilter, setCourierFilter] = React.useState("all");
   const [page, setPage] = React.useState(1);
-  const [selectedIds, setSelectedIds] = React.useState<string[]>([]);
   const [copiedKey, setCopiedKey] = React.useState<string | null>(null);
   const [createOpen, setCreateOpen] = React.useState(urlNew);
   const [duplicatePrefill, setDuplicatePrefill] =
@@ -414,6 +412,19 @@ export default function AdminOrdersPage() {
     }
   }
 
+  async function markOrderPaid(orderId: string) {
+    try {
+      await adminFetch(`/api/admin/orders/${orderId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ paymentStatus: "paid" }),
+      });
+      toast.success("Payment marked as paid.");
+      await load();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Payment update failed");
+    }
+  }
+
   async function saveInternalNote(e: React.FormEvent) {
     e.preventDefault();
     if (!noteOrder) return;
@@ -440,7 +451,6 @@ export default function AdminOrdersPage() {
           body: JSON.stringify({ orderIds, courierProvider: provider }),
         }
       );
-      setSelectedIds([]);
       toast.success(`Booked ${res.bookedCount} order(s) to ${provider}.`);
       await load();
     } catch (err) {
@@ -467,12 +477,8 @@ export default function AdminOrdersPage() {
     }
   }
 
-  const allVisibleSelected =
-    paginatedOrders.length > 0 &&
-    paginatedOrders.every((o) => selectedIds.includes(o.id));
-
   return (
-    <div className="space-y-4 pb-20">
+    <div className="space-y-4">
       {/* Compact Daily Dispatch Summary Strip */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <div className="flex items-center justify-between rounded-xl border border-border bg-card px-4 py-3">
@@ -622,41 +628,27 @@ export default function AdminOrdersPage() {
           <table className="w-full text-left text-[13px]">
             <thead className="border-b border-border bg-secondary/60 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
               <tr>
-                <th className="w-10 px-4 py-3">
-                  <input
-                    type="checkbox"
-                    checked={allVisibleSelected}
-                    onChange={(e) => {
-                      const pageIds = paginatedOrders.map((o) => o.id);
-                      setSelectedIds((prev) =>
-                        e.target.checked
-                          ? Array.from(new Set([...prev, ...pageIds]))
-                          : prev.filter((id) => !pageIds.includes(id))
-                      );
-                    }}
-                  />
-                </th>
-                <th className="px-4 py-3">Order #</th>
-                <th className="px-4 py-3">Customer</th>
-                <th className="px-4 py-3">Payment</th>
-                <th className="px-4 py-3 text-right">Total</th>
-                <th className="px-4 py-3">Courier</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3 text-right">Actions</th>
+                <th className="whitespace-nowrap px-3.5 py-3">Order #</th>
+                <th className="px-3.5 py-3">Customer</th>
+                <th className="whitespace-nowrap px-3.5 py-3">Payment</th>
+                <th className="whitespace-nowrap px-3.5 py-3 text-right">Total</th>
+                <th className="whitespace-nowrap px-3.5 py-3">Courier</th>
+                <th className="whitespace-nowrap px-3.5 py-3">Status</th>
+                <th className="whitespace-nowrap px-3.5 py-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border/70">
               {loading ? (
                 [1, 2, 3, 4, 5].map((n) => (
                   <tr key={n}>
-                    <td colSpan={8} className="px-4 py-3">
+                    <td colSpan={7} className="px-4 py-3">
                       <div className="h-8 animate-pulse rounded-lg bg-secondary/50" />
                     </td>
                   </tr>
                 ))
               ) : filteredOrders.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-4 py-12 text-center">
+                  <td colSpan={7} className="px-4 py-12 text-center">
                     <p className="text-sm font-medium text-foreground">
                       No orders match this view
                     </p>
@@ -687,7 +679,6 @@ export default function AdminOrdersPage() {
                 </tr>
               ) : (
                 paginatedOrders.map((o) => {
-                  const checked = selectedIds.includes(o.id);
                   const latestShipment = o.shipments[0];
                   const isRepeat = (o.customerOrderCount ?? 1) > 1;
                   const hasRtoRisk = (o.customerRtoCount ?? 0) > 0;
@@ -695,27 +686,14 @@ export default function AdminOrdersPage() {
                   return (
                     <tr
                       key={o.id}
-                      className="admin-row-hover h-[56px]"
+                      className="admin-row-hover"
                     >
-                      <td className="px-4 py-2.5">
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={(e) =>
-                            setSelectedIds(
-                              e.target.checked
-                                ? [...selectedIds, o.id]
-                                : selectedIds.filter((id) => id !== o.id)
-                            )
-                          }
-                        />
-                      </td>
-                      <td className="px-4 py-2.5">
+                      <td className="whitespace-nowrap px-3.5 py-3 align-middle">
                         <div className="flex items-center gap-1.5">
                           <button
                             type="button"
                             onClick={() => void openReceiptDrawer(o.id)}
-                            className="cursor-pointer font-mono font-semibold text-foreground hover:underline"
+                            className="cursor-pointer whitespace-nowrap font-mono font-semibold text-foreground hover:underline"
                           >
                             {o.orderNumber}
                           </button>
@@ -736,14 +714,14 @@ export default function AdminOrdersPage() {
                         </div>
                         <p
                           title={new Date(o.createdAt).toLocaleString()}
-                          className="text-[11px] tabular-nums text-muted-foreground"
+                          className="mt-0.5 text-[11px] tabular-nums text-muted-foreground"
                         >
                           {formatRelativeTime(o.createdAt)} · {o.items.length}{" "}
                           item(s)
                           {o.couponCode ? ` · ${o.couponCode}` : ""}
                         </p>
                       </td>
-                      <td className="px-4 py-2.5">
+                      <td className="min-w-[170px] px-3.5 py-3 align-middle">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="font-medium text-foreground">
                             {o.customerName}
@@ -765,7 +743,7 @@ export default function AdminOrdersPage() {
                           onClick={() =>
                             copyText(o.customerPhone, "Phone", `phone-${o.id}`)
                           }
-                          className="inline-flex cursor-pointer items-center gap-1 font-mono text-[11px] text-muted-foreground transition-colors hover:text-foreground"
+                          className="mt-0.5 inline-flex cursor-pointer items-center gap-1 whitespace-nowrap font-mono text-[11px] text-muted-foreground transition-colors hover:text-foreground"
                         >
                           <span>{o.customerPhone}</span>
                           {copiedKey === `phone-${o.id}` ? (
@@ -778,18 +756,36 @@ export default function AdminOrdersPage() {
                           </p>
                         ) : null}
                       </td>
-                      <td className="px-4 py-2.5">
-                        <div className="flex flex-col gap-1">
-                          <span className="text-xs font-medium uppercase text-foreground">
+                      <td className="whitespace-nowrap px-3.5 py-3 align-middle">
+                        <div className="flex flex-col items-start gap-1">
+                          <span className="text-[11px] font-semibold uppercase tracking-wide text-foreground">
                             {o.paymentMethod}
                           </span>
-                          <StatusBadge status={o.paymentStatus} />
+                          <div className="flex items-center gap-1.5">
+                            <StatusBadge status={o.paymentStatus} />
+                            {o.paymentStatus !== "paid" &&
+                            ![
+                              "cancelled",
+                              "returned",
+                              "pending_restock_inspection",
+                            ].includes(o.orderStatus) ? (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="h-5 px-1.5 text-[10.5px] text-emerald-700 hover:text-emerald-800 dark:text-emerald-300"
+                                title="Mark payment as paid"
+                                onClick={() => void markOrderPaid(o.id)}
+                              >
+                                Mark Paid
+                              </Button>
+                            ) : null}
+                          </div>
                         </div>
                       </td>
-                      <td className="px-4 py-2.5 text-right font-semibold tabular-nums text-foreground">
+                      <td className="whitespace-nowrap px-3.5 py-3 text-right align-middle font-mono font-semibold tabular-nums text-foreground">
                         ৳{o.totalAmount}
                       </td>
-                      <td className="px-4 py-2.5">
+                      <td className="whitespace-nowrap px-3.5 py-3 align-middle">
                         {latestShipment ? (
                           <div className="space-y-0.5">
                             <button
@@ -801,7 +797,7 @@ export default function AdminOrdersPage() {
                                   "Tracking Code"
                                 )
                               }
-                              className="inline-flex cursor-pointer items-center gap-1 font-mono text-xs font-medium text-foreground hover:underline"
+                              className="inline-flex cursor-pointer items-center gap-1 whitespace-nowrap font-mono text-xs font-medium text-foreground hover:underline"
                             >
                               {latestShipment.trackingCode}
                               <Copy className="size-2.5 text-muted-foreground" />
@@ -823,7 +819,7 @@ export default function AdminOrdersPage() {
                           <span className="text-xs text-muted-foreground">—</span>
                         )}
                       </td>
-                      <td className="px-4 py-2.5">
+                      <td className="whitespace-nowrap px-3.5 py-3 align-middle">
                         <div className="flex items-center gap-1.5">
                           <StatusBadge status={o.orderStatus} />
                           {o.orderStatus === "pending" ? (
@@ -849,6 +845,18 @@ export default function AdminOrdersPage() {
                               }
                             >
                               <Package className="size-3" /> Pack
+                            </Button>
+                          ) : o.orderStatus === "shipped" ? (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="h-6 px-1.5 text-[11px] text-emerald-700 hover:text-emerald-800 dark:text-emerald-300"
+                              title="Mark delivered"
+                              onClick={() =>
+                                void updateOrderStatus(o.id, "delivered")
+                              }
+                            >
+                              <CheckCircle2 className="size-3" /> Delivered
                             </Button>
                           ) : null}
                         </div>
@@ -1037,27 +1045,13 @@ export default function AdminOrdersPage() {
         ) : null}
       </div>
 
-      {/* Floating Glass Bulk Action Dock */}
-      <FloatingBulkDock
-        selectedCount={selectedIds.length}
-        onClear={() => setSelectedIds([])}
-      >
-        <BookViaDropdown
-          label={`Book via (${selectedIds.length})`}
-          variant="default"
-          direction="up"
-          buttonClassName="rounded-full"
-          onSelect={(provider) => void bookCourier(selectedIds, provider)}
-        />
-      </FloatingBulkDock>
-
       {/* Internal Staff Note Slide-Over */}
       <SlideOverDrawer
         open={Boolean(noteOrder)}
         onClose={() => setNoteOrder(null)}
         size="md"
         title={noteOrder ? `Staff Note · ${noteOrder.orderNumber}` : "Staff Note"}
-        subtitle="Internal only — never visible on customer receipts or memos"
+        subtitle="Internal only, never visible on customer receipts or memos"
       >
         <form onSubmit={(e) => void saveInternalNote(e)} className="space-y-4">
           <textarea

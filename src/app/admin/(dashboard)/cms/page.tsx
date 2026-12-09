@@ -1020,7 +1020,7 @@ export default function AdminCmsPage() {
               <CardContent className="space-y-2.5">
                 {popups.length === 0 ? (
                   <p className="py-6 text-center text-xs text-muted-foreground">
-                    No storefront popups yet. Create one on the left — active popups are served at{" "}
+                    No storefront popups yet. Create one on the left; active popups are served at{" "}
                     <code>/api/v1/cms/popups</code>.
                   </p>
                 ) : (

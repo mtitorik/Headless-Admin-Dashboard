@@ -100,7 +100,7 @@ export default function AdminCollectionsPage() {
           method: "POST",
           body: JSON.stringify(payload),
         });
-        toast.success("Collection created — now available in New Product.");
+        toast.success("Collection created. Now available in New Product.");
       }
       resetForm();
       await load();

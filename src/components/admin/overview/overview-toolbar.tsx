@@ -110,7 +110,7 @@ export function OverviewToolbar({
                   Customize Your Dashboard
                 </p>
                 <p className="text-[11px] text-muted-foreground">
-                  Drag widgets anywhere—even below another card—resize from edges or bottom-right corner, or add/hide widgets. Saved to your account across devices.
+                  Drag to reorder, resize from any edge, or toggle widgets below. Changes save automatically.
                 </p>
               </div>
             </div>

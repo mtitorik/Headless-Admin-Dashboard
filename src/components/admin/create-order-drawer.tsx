@@ -677,7 +677,7 @@ export function CreateOrderDrawer({
 
             {lines.length === 0 ? (
               <p className="px-3 py-5 text-center text-xs text-muted-foreground">
-                No items added yet — search or click a product above to add it to this order.
+                No items added yet. Search or pick a product above.
               </p>
             ) : (
               <div className="divide-y divide-border/70">

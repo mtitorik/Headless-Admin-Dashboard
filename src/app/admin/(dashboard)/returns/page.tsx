@@ -242,7 +242,7 @@ export default function AdminReturnsPage() {
         size="xl"
         title={
           activeReturn
-            ? `${activeReturn.orderNumber} — ${activeReturn.requestType.toUpperCase()}`
+            ? `${activeReturn.orderNumber} · ${activeReturn.requestType.toUpperCase()}`
             : "Return Review"
         }
         subtitle={

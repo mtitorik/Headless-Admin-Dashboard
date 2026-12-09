@@ -52,7 +52,7 @@ export function ActionQueueBox({
         >
           <span className="inline-flex items-center gap-2 text-foreground">
             <CheckCircle2 className="size-3.5 text-emerald-500" />
-            All operations clear — nothing pending.
+            All caught up. No pending tasks.
           </span>
           <Link
             href="/admin/analytics"

@@ -337,8 +337,8 @@ export function OverviewClient({
   )[0];
 
   const visibleWidgets = layoutPref.widgets.filter((w) => !w.hidden);
-  const trendDays = layoutPref.trendDays ?? 15;
-  const kpiSlice = (data?.kpiDailyTrends ?? []).slice(-trendDays);
+  const kpiSlice = data?.kpiDailyTrends ?? [];
+  const trendLabel = days === "1" ? "Today" : `${days}D`;
 
   function renderWidgetContent(id: string): React.ReactNode {
     switch (id) {
@@ -350,7 +350,7 @@ export function OverviewClient({
             delta={p ? `${p.orderCount} orders` : undefined}
             deltaTone="neutral"
             trend={kpiSlice.map((t) => ({ label: t.date, value: t.sales }))}
-            trendDaysLabel={`${trendDays}D`}
+            trendDaysLabel={trendLabel}
             subtext={
               p
                 ? `Net ${sym}${p.netRevenue} · ${p.rtoCount} RTO`
@@ -366,7 +366,7 @@ export function OverviewClient({
             delta={p ? `${p.netMarginPct}% margin` : undefined}
             deltaTone={netProfitNum >= 0 ? "positive" : "negative"}
             trend={kpiSlice.map((t) => ({ label: t.date, value: t.profit }))}
-            trendDaysLabel={`${trendDays}D`}
+            trendDaysLabel={trendLabel}
             subtext={
               p
                 ? `After ${sym}${p.cogs} product cost & ${sym}${p.adSpend} ads`
@@ -382,7 +382,7 @@ export function OverviewClient({
             delta={loading ? undefined : `${viewToPurchasePct}% conv`}
             deltaTone={viewToPurchasePct >= 3 ? "positive" : "neutral"}
             trend={kpiSlice.map((t) => ({ label: t.date, value: t.views }))}
-            trendDaysLabel={`${trendDays}D`}
+            trendDaysLabel={trendLabel}
             subtext={`${(impStep?.totalCount ?? 0).toLocaleString()} impressions · ${purchaseStep?.totalCount ?? 0} purchases`}
           />
         );
@@ -394,7 +394,7 @@ export function OverviewClient({
             delta={loading ? undefined : `${health?.repeatBuyerPct ?? 0}% repeat`}
             deltaTone={(health?.rtoRatePct ?? 0) > 15 ? "warning" : "positive"}
             trend={kpiSlice.map((t) => ({ label: t.date, value: t.deliveryRate }))}
-            trendDaysLabel={`${trendDays}D`}
+            trendDaysLabel={trendLabel}
             subtext={`RTO rate ${health?.rtoRatePct ?? 0}% · ${data?.operations.activeStockLocks ?? 0} active locks`}
           />
         );

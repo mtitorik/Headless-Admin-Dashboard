@@ -270,6 +270,9 @@ export default function AdminCatalogPage() {
   const [collections, setCollections] = React.useState<CollectionOption[]>([]);
   const [products, setProducts] = React.useState<AdminProduct[]>([]);
   const [reviews, setReviews] = React.useState<AdminReview[]>([]);
+  const [reviewFilter, setReviewFilter] = React.useState<
+    "pending" | "approved" | "rejected" | "all"
+  >("pending");
 
   // Category create / edit form
   const [editingCatId, setEditingCatId] = React.useState<string | null>(null);
@@ -2386,18 +2389,40 @@ export default function AdminCatalogPage() {
       ) : null}
 
       {/* ===================== REVIEWS TAB ===================== */}
-      {tab === "reviews" ? (
+      {tab === "reviews" ? (() => {
+        const pendingCount = reviews.filter((r) => r.status === "pending").length;
+        const visibleReviews =
+          reviewFilter === "all"
+            ? reviews
+            : reviews.filter((r) => r.status === reviewFilter);
+
+        return (
         <Card>
-          <CardHeader>
-            <CardTitle>Review Moderation Queue ({reviews.length})</CardTitle>
+          <CardHeader className="flex-row flex-wrap items-center justify-between gap-2">
+            <CardTitle>
+              Review Moderation Queue ({visibleReviews.length})
+            </CardTitle>
+            <SegmentedTabs
+              layoutId="catalog-reviews-filter"
+              value={reviewFilter}
+              onChange={setReviewFilter}
+              items={[
+                { value: "pending", label: "Pending", count: pendingCount },
+                { value: "approved", label: "Approved" },
+                { value: "rejected", label: "Rejected" },
+                { value: "all", label: "All" },
+              ]}
+            />
           </CardHeader>
           <CardContent className="space-y-2">
-            {reviews.length === 0 ? (
+            {visibleReviews.length === 0 ? (
               <p className="py-6 text-center text-xs text-muted-foreground">
-                No reviews submitted yet.
+                {reviewFilter === "pending"
+                  ? "No pending reviews to moderate."
+                  : "No reviews match this filter."}
               </p>
             ) : (
-              reviews.map((r) => (
+              visibleReviews.map((r) => (
                 <div
                   key={r.id}
                   className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-secondary/40 p-3 text-xs"
@@ -2428,41 +2453,46 @@ export default function AdminCatalogPage() {
                     </p>
                   </div>
                   <div className="flex gap-1.5">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() =>
-                        void runAction(async () => {
-                          await adminFetch(`/api/admin/catalog/reviews/${r.id}`, {
-                            method: "PATCH",
-                            body: JSON.stringify({ status: "approved" }),
-                          });
-                        }, "Review approved.")
-                      }
-                    >
-                      Approve
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() =>
-                        void runAction(async () => {
-                          await adminFetch(`/api/admin/catalog/reviews/${r.id}`, {
-                            method: "PATCH",
-                            body: JSON.stringify({ status: "rejected" }),
-                          });
-                        }, "Review rejected.")
-                      }
-                    >
-                      Reject
-                    </Button>
+                    {r.status !== "approved" ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          void runAction(async () => {
+                            await adminFetch(`/api/admin/catalog/reviews/${r.id}`, {
+                              method: "PATCH",
+                              body: JSON.stringify({ status: "approved" }),
+                            });
+                          }, "Review approved.")
+                        }
+                      >
+                        Approve
+                      </Button>
+                    ) : null}
+                    {r.status !== "rejected" ? (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() =>
+                          void runAction(async () => {
+                            await adminFetch(`/api/admin/catalog/reviews/${r.id}`, {
+                              method: "PATCH",
+                              body: JSON.stringify({ status: "rejected" }),
+                            });
+                          }, "Review rejected.")
+                        }
+                      >
+                        Reject
+                      </Button>
+                    ) : null}
                   </div>
                 </div>
               ))
             )}
           </CardContent>
         </Card>
-      ) : null}
+        );
+      })() : null}
 
       {/* ===================== BULK IMPORT / EXPORT TAB ===================== */}
       {tab === "bulk" ? (

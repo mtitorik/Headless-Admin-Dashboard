@@ -276,7 +276,7 @@ export default function AdminWalletsPage() {
             </CardHeader>
             <CardContent className="overflow-x-auto p-0">
               <table className="w-full text-left text-xs">
-                <thead className="border-b border-border bg-secondary/60 text-muted-foreground">
+                <thead className="border-b border-border bg-secondary/40 text-[11px] uppercase tracking-wider text-muted-foreground">
                   <tr>
                     <th className="whitespace-nowrap px-4 py-2.5">Order #</th>
                     <th className="whitespace-nowrap px-4 py-2.5">Date</th>
@@ -339,13 +339,13 @@ export default function AdminWalletsPage() {
           <Card>
             <CardHeader>
               <CardTitle>
-                Append-Only Ledger — {selectedWallet.phone} (
+                Wallet Ledger · {selectedWallet.phone} (
                 {selectedWallet.transactions.length})
               </CardTitle>
             </CardHeader>
             <CardContent className="overflow-x-auto p-0">
               <table className="w-full text-left text-xs">
-                <thead className="border-b border-border bg-secondary/60 text-muted-foreground">
+                <thead className="border-b border-border bg-secondary/40 text-[11px] uppercase tracking-wider text-muted-foreground">
                   <tr>
                     <th className="px-4 py-2.5">Date</th>
                     <th className="px-4 py-2.5">Type</th>
@@ -440,7 +440,7 @@ export default function AdminWalletsPage() {
               />
               <Input
                 required
-                placeholder="Mandatory audit reason / note"
+                placeholder="Reason for adjustment (required)"
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
               />
@@ -531,7 +531,7 @@ export default function AdminWalletsPage() {
                           {w.orderCount}
                         </p>
                         <p className="font-mono text-[10.5px] text-muted-foreground">
-                          ৳{w.totalSpent.toLocaleString("en-US", { maximumFractionDigits: 0 })}
+                          ৳{(w.totalSpent ?? 0).toLocaleString("en-US", { maximumFractionDigits: 0 })}
                         </p>
                       </td>
                       <td className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums">
