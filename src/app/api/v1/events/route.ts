@@ -1,8 +1,9 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { buildCorsHeaders, requirePublishableApiKey } from "@/lib/api-auth";
+import { buildCorsHeaders, getClientIp, requirePublishableApiKey } from "@/lib/api-auth";
 import { handleApiError, ok } from "@/lib/api-response";
 import { getOptionalCustomerFromRequest } from "@/lib/customer-auth";
+import { enforceRateLimit } from "@/lib/rate-limit";
 import {
   analyticsEventInputSchema,
   ingestAnalyticsEvents,
@@ -21,6 +22,7 @@ export async function POST(req: NextRequest) {
   const headers = buildCorsHeaders(req);
   try {
     requirePublishableApiKey(req);
+    enforceRateLimit({ key: `events:ip:${getClientIp(req)}`, limit: 120, windowMs: 60 * 1000 });
     const events = payloadSchema.parse(await req.json());
     const customer = getOptionalCustomerFromRequest(req);
 

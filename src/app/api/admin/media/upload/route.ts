@@ -19,6 +19,15 @@ export async function POST(req: NextRequest) {
       throw new AppError("Missing 'file' field in multipart form data", 400, "MISSING_FILE");
     }
 
+    const maxBytes = kind === "video" ? 25 * 1024 * 1024 : 15 * 1024 * 1024;
+    if (file.size > maxBytes) {
+      throw new AppError(
+        `File exceeds maximum allowed size (${Math.round(maxBytes / (1024 * 1024))}MB)`,
+        413,
+        "FILE_TOO_LARGE"
+      );
+    }
+
     const arrayBuffer = await file.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
 

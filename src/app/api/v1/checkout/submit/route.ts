@@ -5,6 +5,7 @@ import {
   requirePublishableApiKey,
 } from "@/lib/api-auth";
 import { handleApiError, ok } from "@/lib/api-response";
+import { enforceRateLimit } from "@/lib/rate-limit";
 import {
   getGuestSessionTokenFromRequest,
   getOptionalCustomerFromRequest,
@@ -22,12 +23,15 @@ export async function POST(req: NextRequest) {
   const headers = buildCorsHeaders(req);
   try {
     requirePublishableApiKey(req);
+    const ip = getClientIp(req);
+    enforceRateLimit({ key: `checkout-submit:ip:${ip}`, limit: 20, windowMs: 10 * 60 * 1000 });
     const body = submitCheckoutSchema.parse(await req.json());
     const customer = getOptionalCustomerFromRequest(req);
     const result = await submitCheckoutOrder(
       body,
       {
         customerId: customer?.sub ?? null,
+        customerPhone: customer?.phone ?? null,
         sessionToken: getGuestSessionTokenFromRequest(req),
       },
       getClientIp(req)

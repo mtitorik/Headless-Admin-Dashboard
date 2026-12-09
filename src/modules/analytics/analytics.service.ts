@@ -128,7 +128,8 @@ export async function ingestAnalyticsEvents(params: {
 // ---------- Ad Spend Logs ----------
 
 export async function listAdSpendLogs(days = 90) {
-  const cutoffDate = new Date(Date.now() - days * 24 * 60 * 60 * 1000)
+  const safeDays = Math.min(Math.max(1, days), 3650);
+  const cutoffDate = new Date(Date.now() - safeDays * 24 * 60 * 60 * 1000)
     .toISOString()
     .slice(0, 10);
 
@@ -136,7 +137,8 @@ export async function listAdSpendLogs(days = 90) {
     .select()
     .from(adSpendLogs)
     .where(gte(adSpendLogs.spendDate, cutoffDate))
-    .orderBy(desc(adSpendLogs.spendDate), desc(adSpendLogs.createdAt));
+    .orderBy(desc(adSpendLogs.spendDate), desc(adSpendLogs.createdAt))
+    .limit(1000);
 }
 
 export async function createAdSpendLog(
@@ -217,6 +219,11 @@ export async function getAnalyticsOverview(
     untilDateStr = opts.endDate >= opts.startDate ? opts.endDate : opts.startDate;
     since = new Date(`${sinceDateStr}T00:00:00.000Z`);
     until = new Date(`${untilDateStr}T23:59:59.999Z`);
+    const maxWindowStart = new Date(until.getTime() - 364 * 24 * 60 * 60 * 1000);
+    if (since < maxWindowStart) {
+      since = new Date(maxWindowStart.toISOString().slice(0, 10) + "T00:00:00.000Z");
+      sinceDateStr = since.toISOString().slice(0, 10);
+    }
     safeDays = Math.max(
       1,
       Math.min(

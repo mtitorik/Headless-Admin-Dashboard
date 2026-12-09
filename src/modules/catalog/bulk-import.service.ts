@@ -259,7 +259,20 @@ export async function exportProductsToBuffer(format: "csv" | "xlsx"): Promise<{
     };
   });
 
-  const worksheet = XLSX.utils.json_to_sheet(rows);
+  const escapeFormula = (val: unknown) => {
+    const s = String(val ?? "");
+    return /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+  };
+
+  const safeRows = rows.map((row) => {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(row)) {
+      out[k] = typeof v === "string" ? escapeFormula(v) : v;
+    }
+    return out;
+  });
+
+  const worksheet = XLSX.utils.json_to_sheet(safeRows);
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, worksheet, "Catalog");
 

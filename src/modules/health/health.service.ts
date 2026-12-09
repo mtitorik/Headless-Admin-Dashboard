@@ -1,4 +1,6 @@
 import crypto from "node:crypto";
+import dns from "node:dns/promises";
+import net from "node:net";
 import { and, count, desc, eq, gte, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
@@ -303,6 +305,60 @@ export async function pruneOldHealthLogs(retentionDaysOverride?: number) {
   return { retentionDays: days, deletedPerformanceLogs: perfDeleted };
 }
 
+function isPrivateOrReservedIp(ip: string): boolean {
+  const normalized = ip.toLowerCase().replace(/^::ffff:/, "");
+  if (net.isIPv4(normalized)) {
+    const parts = normalized.split(".").map(Number);
+    const [a = 0, b = 0] = parts;
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    if (a >= 224) return true;
+    return false;
+  }
+  if (net.isIPv6(normalized)) {
+    if (
+      normalized === "::1" ||
+      normalized === "::" ||
+      normalized.startsWith("fc") ||
+      normalized.startsWith("fd") ||
+      normalized.startsWith("fe80")
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+async function assertSafeExternalUrl(rawUrl: string): Promise<URL> {
+  const parsed = new URL(rawUrl);
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error("Only http:// and https:// URLs are permitted");
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host.endsWith(".internal") ||
+    host.endsWith(".local")
+  ) {
+    throw new Error("Blocked internal hostname");
+  }
+  if (net.isIP(host)) {
+    if (isPrivateOrReservedIp(host)) {
+      throw new Error("Blocked private or reserved IP address");
+    }
+    return parsed;
+  }
+  const resolved = await dns.lookup(host, { all: true });
+  if (resolved.length === 0 || resolved.some((r) => isPrivateOrReservedIp(r.address))) {
+    throw new Error("Blocked private or unresolvable target IP");
+  }
+  return parsed;
+}
+
 export async function pingStorefrontUrl(url: string | null) {
   if (!url) {
     return {
@@ -317,14 +373,16 @@ export async function pingStorefrontUrl(url: string | null) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 5000);
   try {
-    const res = await fetch(url, {
+    const safeUrl = await assertSafeExternalUrl(url);
+    const res = await fetch(safeUrl.toString(), {
       method: "GET",
       signal: controller.signal,
+      redirect: "manual",
       cache: "no-store",
     });
     return {
       configured: true as const,
-      ok: res.ok,
+      ok: res.status >= 200 && res.status < 400,
       statusCode: res.status,
       latencyMs: Date.now() - started,
       error: null,

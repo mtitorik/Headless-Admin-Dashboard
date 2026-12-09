@@ -10,7 +10,7 @@ import {
 
 export async function GET(req: NextRequest) {
   try {
-    await requireAdminApi(req);
+    await requireAdminApi(req, { resource: "coupons", action: "read" });
     return ok(await listCoupons());
   } catch (err) {
     return handleApiError(err);
@@ -19,7 +19,7 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const admin = await requireAdminApi(req);
+    const admin = await requireAdminApi(req, { resource: "coupons", action: "create" });
     const body = couponCreateSchema.parse(await req.json());
     return ok(
       await createCoupon(body, {

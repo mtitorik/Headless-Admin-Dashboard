@@ -134,6 +134,25 @@ export async function validateAndUploadVideo(params: {
     );
   }
 
+  // Verify video magic bytes (MP4/MOV ftyp at offset 4, or WebM EBML 0x1A45DFA3)
+  const isMp4OrMov =
+    params.buffer.byteLength >= 12 &&
+    params.buffer.subarray(4, 8).toString("ascii") === "ftyp";
+  const isWebm =
+    params.buffer.byteLength >= 4 &&
+    params.buffer[0] === 0x1a &&
+    params.buffer[1] === 0x45 &&
+    params.buffer[2] === 0xdf &&
+    params.buffer[3] === 0xa3;
+
+  if (!isMp4OrMov && !isWebm) {
+    throw new AppError(
+      "Invalid video file signature",
+      400,
+      "UNSUPPORTED_MEDIA_TYPE"
+    );
+  }
+
   const safeFolder = (params.folder ?? "proofs").replace(/[^a-zA-Z0-9_-]/g, "");
   const filename = `${Date.now()}-${crypto.randomBytes(6).toString("hex")}.${ext}`;
   const key = `${safeFolder}/${filename}`;

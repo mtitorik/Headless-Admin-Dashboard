@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import { type NextRequest, type NextResponse } from "next/server";
+import { safeSecretEquals } from "@/lib/api-auth";
 import { AppError } from "@/lib/api-response";
 import {
   getStaffSession,
@@ -73,7 +74,7 @@ export async function requireAdminApi(
 
   if (!options?.skipCsrf && MUTATING_METHODS.has(req.method.toUpperCase())) {
     const csrfHeader = req.headers.get("x-csrf-token");
-    if (!csrfHeader || csrfHeader !== session.csrfToken) {
+    if (!safeSecretEquals(csrfHeader, session.csrfToken)) {
       throw new AppError("Invalid or missing CSRF token", 403, "CSRF_MISMATCH");
     }
   }

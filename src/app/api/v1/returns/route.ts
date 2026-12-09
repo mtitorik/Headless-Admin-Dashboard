@@ -4,7 +4,7 @@ import {
   getClientIp,
   requirePublishableApiKey,
 } from "@/lib/api-auth";
-import { handleApiError, ok } from "@/lib/api-response";
+import { AppError, handleApiError, ok } from "@/lib/api-response";
 import { getOptionalCustomerFromRequest } from "@/lib/customer-auth";
 import {
   createReturnRequest,
@@ -20,10 +20,19 @@ export async function POST(req: NextRequest) {
   try {
     requirePublishableApiKey(req);
     const customer = getOptionalCustomerFromRequest(req);
+    if (!customer) {
+      throw new AppError(
+        "Customer authentication required to submit a return request",
+        401,
+        "CUSTOMER_AUTH_REQUIRED"
+      );
+    }
     const body = createReturnRequestSchema.parse(await req.json());
     const created = await createReturnRequest(body, {
       initiatedBy: "customer",
-      actorId: customer?.sub ?? "guest",
+      actorId: customer.sub,
+      customerId: customer.sub,
+      customerPhone: customer.phone,
       ipAddress: getClientIp(req),
     });
     return ok(created, 201, headers);

@@ -16,5 +16,5 @@ export function getOptionalCustomerFromRequest(
 
 export function getGuestSessionTokenFromRequest(req: NextRequest): string | null {
   const token = req.headers.get("x-session-token")?.trim();
-  return token && token.length >= 8 ? token : null;
+  return token && token.length >= 24 && token.length <= 128 ? token : null;
 }

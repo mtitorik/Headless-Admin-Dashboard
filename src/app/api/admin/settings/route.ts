@@ -7,7 +7,7 @@ import { getStoreSettings, updateStoreSettings } from "@/modules/cms/cms.service
 
 export async function GET(req: NextRequest) {
   try {
-    await requireAdminApi(req);
+    await requireAdminApi(req, { resource: "settings", action: "read" });
     const settings = await getStoreSettings();
     return ok(settings);
   } catch (err) {

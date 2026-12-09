@@ -15,6 +15,9 @@ export async function POST(req: NextRequest) {
     if (!(file instanceof File)) {
       throw new AppError("Missing 'file' upload (.csv or .xlsx)", 400, "MISSING_FILE");
     }
+    if (file.size > 10 * 1024 * 1024) {
+      throw new AppError("Spreadsheet exceeds 10MB import limit", 413, "FILE_TOO_LARGE");
+    }
 
     const buffer = Buffer.from(await file.arrayBuffer());
     const summary = await importProductsFromSpreadsheet(buffer, {

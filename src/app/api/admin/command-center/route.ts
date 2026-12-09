@@ -29,7 +29,7 @@ export interface AttentionItem {
 
 export async function GET(req: NextRequest) {
   try {
-    await requireAdminApi(req);
+    await requireAdminApi(req, { resource: "analytics", action: "read" });
     const daysParam = Number(req.nextUrl.searchParams.get("days") ?? "30");
     const days = Number.isFinite(daysParam) ? daysParam : 30;
     const now = new Date();

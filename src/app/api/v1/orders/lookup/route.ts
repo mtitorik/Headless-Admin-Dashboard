@@ -1,7 +1,8 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { buildCorsHeaders, requirePublishableApiKey } from "@/lib/api-auth";
+import { buildCorsHeaders, getClientIp, requirePublishableApiKey } from "@/lib/api-auth";
 import { handleApiError, ok } from "@/lib/api-response";
+import { enforceRateLimit } from "@/lib/rate-limit";
 import { getCustomerOrderReceipt } from "@/modules/orders/orders.service";
 
 const querySchema = z.object({
@@ -21,6 +22,11 @@ export async function GET(req: NextRequest) {
   const headers = buildCorsHeaders(req);
   try {
     requirePublishableApiKey(req);
+    enforceRateLimit({
+      key: `order-lookup:ip:${getClientIp(req)}`,
+      limit: 20,
+      windowMs: 5 * 60 * 1000,
+    });
     const parsed = querySchema.parse({
       order_number: req.nextUrl.searchParams.get("order_number"),
       phone: req.nextUrl.searchParams.get("phone"),

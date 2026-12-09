@@ -28,7 +28,7 @@ const patchSchema = z.discriminatedUnion("action", [
 
 export async function GET(req: NextRequest) {
   try {
-    await requireAdminApi(req);
+    await requireAdminApi(req, { resource: "settings", action: "read" });
     const { searchParams } = req.nextUrl;
     const rawSurface = searchParams.get("surface");
     const rawRange = searchParams.get("range");
@@ -53,7 +53,7 @@ export async function GET(req: NextRequest) {
 
 export async function PATCH(req: NextRequest) {
   try {
-    await requireAdminApi(req);
+    await requireAdminApi(req, { resource: "settings", action: "update" });
     const body = patchSchema.parse(await req.json());
 
     if (body.action === "crash_status") {

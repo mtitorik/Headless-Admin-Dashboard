@@ -117,6 +117,8 @@ export async function createReturnRequest(
   ctx: {
     initiatedBy: "customer" | "admin";
     actorId: string;
+    customerId?: string | null;
+    customerPhone?: string | null;
     ipAddress?: string;
   }
 ) {
@@ -130,8 +132,23 @@ export async function createReturnRequest(
       .limit(1);
     if (!order) throw new AppError("Order not found", 404, "ORDER_NOT_FOUND");
 
-    // Spec Section 3.3: Enforce return window for customer-initiated requests; admins can override
     if (ctx.initiatedBy === "customer") {
+      const matchesCustomerId =
+        Boolean(ctx.customerId && order.customerId && order.customerId === ctx.customerId);
+      const matchesPhone =
+        Boolean(
+          ctx.customerPhone &&
+            order.customerPhone &&
+            order.customerPhone === ctx.customerPhone
+        );
+      if (!matchesCustomerId && !matchesPhone) {
+        throw new AppError(
+          "You do not have permission to request a return for this order",
+          403,
+          "FORBIDDEN"
+        );
+      }
+
       if (order.orderStatus !== "delivered" || !order.deliveredAt) {
         throw new AppError(
           "Only delivered orders are eligible for customer return/exchange requests",
@@ -147,6 +164,30 @@ export async function createReturnRequest(
           `Return window of ${settings.returnWindowDays} days has expired`,
           400,
           "RETURN_WINDOW_EXPIRED"
+        );
+      }
+    }
+
+    const orderItemRows = await tx
+      .select()
+      .from(orderItems)
+      .where(eq(orderItems.orderId, order.id));
+    const itemById = new Map(orderItemRows.map((row) => [row.id, row]));
+
+    for (const reqItem of input.items) {
+      const matched = itemById.get(reqItem.orderItemId);
+      if (!matched) {
+        throw new AppError(
+          "Return item does not belong to this order",
+          400,
+          "INVALID_ORDER_ITEM"
+        );
+      }
+      if (reqItem.quantity > matched.quantity) {
+        throw new AppError(
+          `Return quantity (${reqItem.quantity}) exceeds ordered quantity (${matched.quantity})`,
+          400,
+          "INVALID_RETURN_QUANTITY"
         );
       }
     }

@@ -289,7 +289,7 @@ export async function listAdminProducts() {
 
   const [allProducts, allVariants, allLevels, allCats, allBrands, allProdCols, allCols] =
     await Promise.all([
-      db.select().from(products).orderBy(desc(products.createdAt)),
+      db.select().from(products).orderBy(desc(products.createdAt)).limit(500),
       db.select().from(productVariants).orderBy(asc(productVariants.createdAt)),
       db
         .select()
@@ -748,7 +748,8 @@ export async function listAdminReviews() {
     })
     .from(productReviews)
     .innerJoin(products, eq(productReviews.productId, products.id))
-    .orderBy(desc(productReviews.createdAt));
+    .orderBy(desc(productReviews.createdAt))
+    .limit(500);
 
   return rows.map((r) => ({
     ...r.review,

@@ -117,10 +117,13 @@ const MAX_MATRIX_VARIANTS = 60;
 
 function sanitizePreviewHtml(raw: string): string {
   return raw
-    .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, "")
-    .replace(/<iframe\b[^<]*(?:(?!<\/iframe>)<[^<]*)*<\/iframe>/gi, "")
+    .replace(
+      /<(script|iframe|object|embed|svg|math|style|link|meta|base|form)\b[^<]*(?:(?!<\/\1>)<[^<]*)*<\/\1>/gi,
+      ""
+    )
+    .replace(/<(script|iframe|object|embed|svg|math|style|link|meta|base|form)\b[^>]*\/?>/gi, "")
     .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "")
-    .replace(/javascript:/gi, "");
+    .replace(/(href|src|action|formaction|xlink:href)\s*=\s*("|\')?\s*(javascript|vbscript|data):/gi, "$1=$2#blocked:");
 }
 
 function parseBulkSpecs(raw: string): Array<{ specKey: string; specValue: string }> {

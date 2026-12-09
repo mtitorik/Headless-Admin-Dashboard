@@ -15,6 +15,7 @@ import { getDefaultWarehouse } from "@/modules/inventory/inventory.service";
 
 export interface CartIdentity {
   customerId?: string | null;
+  customerPhone?: string | null;
   sessionToken?: string | null;
 }
 

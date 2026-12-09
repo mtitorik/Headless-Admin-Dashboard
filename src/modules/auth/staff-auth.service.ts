@@ -1,13 +1,62 @@
 import crypto from "crypto";
 import bcrypt from "bcryptjs";
-import { and, eq, gt } from "drizzle-orm";
+import { and, eq, gt, ne } from "drizzle-orm";
 import { db, withTransaction } from "@/db";
 import { roles, staffSessions, staffUsers, type RolePermissions } from "@/db/schema";
 import { AppError } from "@/lib/api-response";
 import { writeAuditLog } from "@/lib/audit";
+import { getEnv } from "@/lib/env";
 import { buildOtpAuthUri, generateBase32Secret, verifyTotpCode } from "./totp";
 
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
+const DUMMY_BCRYPT_HASH =
+  "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy";
+const usedTotpSteps = new Map<string, number>();
+
+function getTotpEncryptionKey(): Buffer {
+  return crypto.createHash("sha256").update(getEnv().CSRF_SECRET).digest();
+}
+
+function encryptTotpSecret(plain: string): string {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv("aes-256-gcm", getTotpEncryptionKey(), iv);
+  const encrypted = Buffer.concat([cipher.update(plain, "utf8"), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `enc:v1:${iv.toString("hex")}:${tag.toString("hex")}:${encrypted.toString("hex")}`;
+}
+
+function decryptTotpSecret(stored: string): string {
+  if (!stored.startsWith("enc:v1:")) return stored;
+  const [, , ivHex, tagHex, dataHex] = stored.split(":");
+  if (!ivHex || !tagHex || !dataHex) return stored;
+  const decipher = crypto.createDecipheriv(
+    "aes-256-gcm",
+    getTotpEncryptionKey(),
+    Buffer.from(ivHex, "hex")
+  );
+  decipher.setAuthTag(Buffer.from(tagHex, "hex"));
+  return Buffer.concat([
+    decipher.update(Buffer.from(dataHex, "hex")),
+    decipher.final(),
+  ]).toString("utf8");
+}
+
+function assertTotpNotReplayed(staffUserId: string, secret: string, code: string): void {
+  const plainSecret = decryptTotpSecret(secret);
+  if (!verifyTotpCode(plainSecret, code)) {
+    throw new AppError("Invalid 2FA verification code", 401, "INVALID_TOTP");
+  }
+  const currentStep = Math.floor(Date.now() / 30_000);
+  const lastStep = usedTotpSteps.get(staffUserId);
+  if (lastStep !== undefined && currentStep <= lastStep) {
+    throw new AppError(
+      "This 2FA code was already used. Wait for the next code.",
+      401,
+      "TOTP_REPLAYED"
+    );
+  }
+  usedTotpSteps.set(staffUserId, currentStep);
+}
 
 export interface AuthenticatedAdmin {
   sessionId: string;
@@ -71,6 +120,7 @@ export async function loginStaff(input: {
 
   const record = rows[0];
   if (!record || !record.user.isActive) {
+    await bcrypt.compare(input.password, DUMMY_BCRYPT_HASH);
     throw new AppError("Invalid email or password", 401, "INVALID_CREDENTIALS");
   }
 
@@ -83,10 +133,7 @@ export async function loginStaff(input: {
     if (!input.totpCode) {
       return { requires2fa: true };
     }
-    const validTotp = verifyTotpCode(record.user.totpSecret, input.totpCode);
-    if (!validTotp) {
-      throw new AppError("Invalid 2FA verification code", 401, "INVALID_TOTP");
-    }
+    assertTotpNotReplayed(record.user.id, record.user.totpSecret, input.totpCode);
   }
 
   const rawSessionToken = crypto.randomBytes(32).toString("hex");
@@ -204,10 +251,27 @@ export async function initiateStaffTotpSetup(
   staffUserId: string,
   email: string
 ): Promise<{ secret: string; otpauthUri: string }> {
+  const [existing] = await db
+    .select({ totpEnabled: staffUsers.totpEnabled })
+    .from(staffUsers)
+    .where(eq(staffUsers.id, staffUserId))
+    .limit(1);
+  if (existing?.totpEnabled) {
+    throw new AppError(
+      "Disable existing 2FA before re-initializing a new secret",
+      400,
+      "TOTP_ALREADY_ENABLED"
+    );
+  }
+
   const secret = generateBase32Secret();
   await db
     .update(staffUsers)
-    .set({ totpSecret: secret, totpEnabled: false, updatedAt: new Date() })
+    .set({
+      totpSecret: encryptTotpSecret(secret),
+      totpEnabled: false,
+      updatedAt: new Date(),
+    })
     .where(eq(staffUsers.id, staffUserId));
 
   return {
@@ -219,7 +283,8 @@ export async function initiateStaffTotpSetup(
 export async function enableStaffTotp(
   staffUserId: string,
   code: string,
-  ipAddress?: string
+  ipAddress?: string,
+  currentSessionId?: string
 ): Promise<void> {
   await withTransaction(async (tx) => {
     const [user] = await tx
@@ -232,14 +297,23 @@ export async function enableStaffTotp(
       throw new AppError("2FA setup has not been initiated", 400, "TOTP_NOT_INITIATED");
     }
 
-    if (!verifyTotpCode(user.totpSecret, code)) {
-      throw new AppError("Invalid 6-digit TOTP code", 400, "INVALID_TOTP");
-    }
+    assertTotpNotReplayed(staffUserId, user.totpSecret, code);
 
     await tx
       .update(staffUsers)
       .set({ totpEnabled: true, updatedAt: new Date() })
       .where(eq(staffUsers.id, staffUserId));
+
+    if (currentSessionId) {
+      await tx
+        .delete(staffSessions)
+        .where(
+          and(
+            eq(staffSessions.staffUserId, staffUserId),
+            ne(staffSessions.id, currentSessionId)
+          )
+        );
+    }
 
     await writeAuditLog(tx, {
       actorType: "staff",
@@ -255,13 +329,48 @@ export async function enableStaffTotp(
 
 export async function disableStaffTotp(
   staffUserId: string,
-  ipAddress?: string
+  verification: { password?: string; code?: string },
+  ipAddress?: string,
+  currentSessionId?: string
 ): Promise<void> {
   await withTransaction(async (tx) => {
+    const [user] = await tx
+      .select()
+      .from(staffUsers)
+      .where(eq(staffUsers.id, staffUserId))
+      .limit(1);
+    if (!user) throw new AppError("Staff user not found", 404, "NOT_FOUND");
+
+    let verified = false;
+    if (verification.password) {
+      verified = await bcrypt.compare(verification.password, user.passwordHash);
+    } else if (verification.code && user.totpSecret) {
+      verified = verifyTotpCode(decryptTotpSecret(user.totpSecret), verification.code);
+    }
+
+    if (!verified) {
+      throw new AppError(
+        "Current password or valid 2FA code is required to disable 2FA",
+        401,
+        "REAUTH_REQUIRED"
+      );
+    }
+
     await tx
       .update(staffUsers)
       .set({ totpEnabled: false, totpSecret: null, updatedAt: new Date() })
       .where(eq(staffUsers.id, staffUserId));
+
+    if (currentSessionId) {
+      await tx
+        .delete(staffSessions)
+        .where(
+          and(
+            eq(staffSessions.staffUserId, staffUserId),
+            ne(staffSessions.id, currentSessionId)
+          )
+        );
+    }
 
     await writeAuditLog(tx, {
       actorType: "staff",

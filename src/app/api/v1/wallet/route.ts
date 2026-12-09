@@ -10,23 +10,21 @@ export async function OPTIONS(req: NextRequest) {
 
 /**
  * Returns phone-anchored Store Credit & Loyalty Coins summary.
- * Authenticated customers read their own phone wallet automatically;
- * guests can check balance by passing `?phone=...` (redemption still requires OTP).
+ * Requires authenticated customer JWT; phone is derived strictly from the verified token.
  */
 export async function GET(req: NextRequest) {
   const headers = buildCorsHeaders(req);
   try {
     requirePublishableApiKey(req);
     const customer = getOptionalCustomerFromRequest(req);
-    const phone = customer?.phone ?? req.nextUrl.searchParams.get("phone");
-    if (!phone) {
+    if (!customer?.phone) {
       throw new AppError(
-        "Provide customer Authorization or ?phone= query parameter",
-        400,
-        "PHONE_REQUIRED"
+        "Customer authentication required to access wallet",
+        401,
+        "CUSTOMER_AUTH_REQUIRED"
       );
     }
-    const summary = await getWalletSummaryByPhone(phone);
+    const summary = await getWalletSummaryByPhone(customer.phone);
     return ok(summary, 200, headers);
   } catch (err) {
     return handleApiError(err, headers);

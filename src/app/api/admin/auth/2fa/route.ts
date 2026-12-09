@@ -12,7 +12,11 @@ import {
 const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("setup") }),
   z.object({ action: z.literal("enable"), code: z.string().min(6).max(8) }),
-  z.object({ action: z.literal("disable") }),
+  z.object({
+    action: z.literal("disable"),
+    password: z.string().min(1).optional(),
+    code: z.string().min(6).max(8).optional(),
+  }),
 ]);
 
 export async function POST(req: NextRequest) {
@@ -27,11 +31,16 @@ export async function POST(req: NextRequest) {
     }
 
     if (body.action === "enable") {
-      await enableStaffTotp(admin.user.id, body.code, ip);
+      await enableStaffTotp(admin.user.id, body.code, ip, admin.sessionId);
       return ok({ totpEnabled: true });
     }
 
-    await disableStaffTotp(admin.user.id, ip);
+    await disableStaffTotp(
+      admin.user.id,
+      { password: body.password, code: body.code },
+      ip,
+      admin.sessionId
+    );
     return ok({ totpEnabled: false });
   } catch (err) {
     return handleApiError(err);

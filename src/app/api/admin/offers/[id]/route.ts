@@ -13,7 +13,7 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const admin = await requireAdminApi(req);
+    const admin = await requireAdminApi(req, { resource: "offers", action: "update" });
     const { id } = await params;
     const body = offerUpdateSchema.parse(await req.json());
     return ok(
@@ -32,7 +32,7 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const admin = await requireAdminApi(req);
+    const admin = await requireAdminApi(req, { resource: "offers", action: "delete" });
     const { id } = await params;
     return ok(
       await deleteOffer(id, {

@@ -252,16 +252,19 @@ export async function submitCheckoutOrder(
   const normalizedPhone = normalizePhone(input.customerPhone);
   const settings = await getStoreSettings();
 
-  // If guest (not logged in as matching phone) wants to redeem store credit or coins,
-  // require phone OTP verification first!
+  // Only bypass OTP if the authenticated customer's phone matches the target wallet phone!
   const wantsWalletRedeem =
     input.walletCreditToUse > 0 || input.coinsToRedeem > 0;
   if (wantsWalletRedeem) {
-    const isAuthenticatedOwner = Boolean(identity.customerId);
+    const isAuthenticatedOwner = Boolean(
+      identity.customerId &&
+        identity.customerPhone &&
+        normalizePhone(identity.customerPhone) === normalizedPhone
+    );
     if (!isAuthenticatedOwner) {
       if (!input.walletOtpCode) {
         throw new AppError(
-          "Phone OTP verification (walletOtpCode) is required for guest wallet/coin redemption",
+          "Phone OTP verification (walletOtpCode) is required for wallet/coin redemption",
           401,
           "WALLET_OTP_REQUIRED"
         );
@@ -432,7 +435,22 @@ export async function submitCheckoutOrder(
           )
       : [];
 
-    if (activeReservations.length === 0) {
+    const reservationsMatchItems =
+      activeReservations.length === input.items.length &&
+      input.items.every((item) =>
+        activeReservations.some(
+          (r) => r.variantId === item.variantId && r.quantity === item.quantity
+        )
+      );
+
+    if (activeReservations.length === 0 || !reservationsMatchItems) {
+      if (activeReservations.length > 0 && !reservationsMatchItems) {
+        throw new AppError(
+          "Checkout reservation does not match submitted cart items",
+          409,
+          "RESERVATION_MISMATCH"
+        );
+      }
       activeReservations = await reserveItemsInTx(tx, {
         warehouseId: defaultWh.id,
         checkoutSessionId,

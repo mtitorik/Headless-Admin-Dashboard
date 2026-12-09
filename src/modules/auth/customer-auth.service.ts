@@ -84,6 +84,19 @@ export async function requestCustomerOtp(input: {
   const codeHash = hashOtp(phone, code);
   const expiresAt = new Date(Date.now() + OTP_TTL_MS);
 
+  const now = new Date();
+  // Invalidate any prior unconsumed OTPs for the same phone & purpose
+  await db
+    .update(customerOtpCodes)
+    .set({ consumedAt: now })
+    .where(
+      and(
+        eq(customerOtpCodes.phone, phone),
+        eq(customerOtpCodes.purpose, purpose),
+        isNull(customerOtpCodes.consumedAt)
+      )
+    );
+
   await db.insert(customerOtpCodes).values({
     phone,
     codeHash,
@@ -91,8 +104,9 @@ export async function requestCustomerOtp(input: {
     expiresAt,
   });
 
-  // Dev/Console SMS OTP adapter — swap with real SMS gateway in production
-  console.info(`[OTP:${purpose}] Phone=${phone} Code=${code}`);
+  if (process.env.NODE_ENV !== "production") {
+    console.info(`[OTP:${purpose}] Phone=${phone} Code=${code}`);
+  }
 
   return {
     phone,

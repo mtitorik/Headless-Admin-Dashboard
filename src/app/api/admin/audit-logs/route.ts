@@ -7,7 +7,7 @@ import { handleApiError, ok } from "@/lib/api-response";
 
 export async function GET(req: NextRequest) {
   try {
-    await requireAdminApi(req);
+    await requireAdminApi(req, { resource: "audit_logs", action: "read" });
     const limitParam = Number(req.nextUrl.searchParams.get("limit") ?? "100");
     const limit = Math.min(Math.max(1, Number.isFinite(limitParam) ? limitParam : 100), 250);
 

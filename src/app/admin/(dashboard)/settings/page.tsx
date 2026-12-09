@@ -321,10 +321,19 @@ export default function AdminSettingsPage() {
   }
 
   async function disableTotp() {
+    const secret = window.prompt(
+      "Enter your current password or 6-digit 2FA code to disable 2FA:"
+    );
+    if (!secret || !secret.trim()) return;
+    const trimmed = secret.trim();
+    const isCode = /^\d{6,8}$/.test(trimmed);
     try {
       await adminFetch("/api/admin/auth/2fa", {
         method: "POST",
-        body: JSON.stringify({ action: "disable" }),
+        body: JSON.stringify({
+          action: "disable",
+          ...(isCode ? { code: trimmed } : { password: trimmed }),
+        }),
       });
       setTotpEnabled(false);
       toast.success("TOTP 2FA disabled.");
