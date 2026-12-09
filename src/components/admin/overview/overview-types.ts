@@ -18,6 +18,146 @@ export interface DailyTrendPoint {
   purchases: number;
 }
 
+export interface DailyFinancialPoint {
+  date: string;
+  orders: number;
+  revenue: number;
+  aov: number;
+  cogs: number;
+  adSpend: number;
+  deliveryLoss: number;
+  totalCost: number;
+  netProfit: number;
+}
+
+export interface OrderBreakdownData {
+  totalOrders: number;
+  activeOrders: number;
+  todayOrders: number;
+  aov: number;
+  statusCounts: {
+    pending: number;
+    confirmed: number;
+    packed: number;
+    shipped: number;
+    delivered: number;
+    rto: number;
+    cancelled: number;
+    exchanged: number;
+  };
+  paymentMix: Array<{
+    method: "cod" | "online" | "hybrid";
+    orders: number;
+    revenue: number;
+    rtoCount: number;
+    rtoRatePct: number;
+  }>;
+  hourlyDistribution: Array<{ hour: number; orders: number }>;
+  dailyFinancials: DailyFinancialPoint[];
+}
+
+export interface WishlistSummaryData {
+  totalItems: number;
+  uniqueWishlists: number;
+  potentialRevenue: number;
+  periodAdds: number;
+  conversionRate7dPct: number;
+  conversionRate30dPct: number;
+  topProducts: Array<{
+    productId: string;
+    productTitle: string;
+    wishlistCount: number;
+    price: number;
+    availableQty: number;
+    periodPurchases: number;
+  }>;
+}
+
+export interface CartSummaryData {
+  activeCarts: number;
+  abandonedCarts: number;
+  totalCartItems: number;
+  activeValue: number;
+  abandonedValue: number;
+  topAbandonedProducts: Array<{
+    productId: string;
+    productTitle: string;
+    qty: number;
+    value: number;
+  }>;
+}
+
+export interface ZonePerformanceItem {
+  zoneName: string;
+  orders: number;
+  revenue: number;
+  deliveredCount: number;
+  rtoCount: number;
+  deliveryRatePct: number;
+  rtoRatePct: number;
+}
+
+export interface ReturnsSummaryData {
+  totalRequests: number;
+  pendingCount: number;
+  approvedCount: number;
+  completedCount: number;
+  rejectedCount: number;
+  totalRefunded: number;
+  storeCreditRefunded: number;
+  manualPayoutRefunded: number;
+  restockedUnits: number;
+  damagedUnits: number;
+  topReasons: Array<{ reason: string; count: number }>;
+}
+
+export interface CustomerLoyaltyData {
+  totalCustomers: number;
+  newCustomersInPeriod: number;
+  returningBuyersInPeriod: number;
+  watchFlagCount: number;
+  blockedFlagCount: number;
+  totalStoreCreditLiability: number;
+  totalRewardCoinsLiability: number;
+  walletsWithBalance: number;
+}
+
+export interface TrafficSummaryData {
+  uniqueVisitors: number;
+  loggedInVisitors: number;
+  guestVisitors: number;
+  totalEvents: number;
+  liveNow: {
+    total: number;
+    storefront: number;
+    admin: number;
+  };
+  sources: Array<{
+    source: string;
+    visitors: number;
+    events: number;
+  }>;
+  devices: {
+    desktop: number;
+    mobile: number;
+    tablet: number;
+  };
+  topBrowsers: Array<{ name: string; count: number }>;
+  topOs: Array<{ name: string; count: number }>;
+  activePages?: Array<{ path: string; surface: string; visitors: number }>;
+}
+
+export interface RecentOrderItem {
+  id: string;
+  orderNumber: string;
+  customerName: string;
+  customerPhone: string;
+  totalAmount: string;
+  paymentMethod: "cod" | "online" | "hybrid";
+  orderStatus: string;
+  createdAt: string;
+}
+
 export interface CommandCenterPayload {
   generatedAt?: string;
   store: {
@@ -65,6 +205,13 @@ export interface CommandCenterPayload {
       orderCount: number;
       revenue: number;
     }>;
+    orderBreakdown?: OrderBreakdownData;
+    wishlistSummary?: WishlistSummaryData;
+    cartSummary?: CartSummaryData;
+    zonePerformance?: ZonePerformanceItem[];
+    returnsSummary?: ReturnsSummaryData;
+    customerLoyalty?: CustomerLoyaltyData;
+    trafficSummary?: TrafficSummaryData;
   };
   operations: {
     activeStockLocks: number;
@@ -88,6 +235,7 @@ export interface CommandCenterPayload {
     views: number;
     deliveryRate: number;
   }>;
+  recentOrders?: RecentOrderItem[];
 }
 
 export interface OverviewHealthSnapshot {

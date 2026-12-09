@@ -49,22 +49,23 @@ export function RevenueProfitChartBox({
   const profitChartMax = Math.max(1, ...profitBars.map((b) => b.val));
 
   return (
-    <div className="flex h-full min-h-0 flex-col justify-between gap-4 rounded-xl border border-border bg-card p-5 shadow-2xs dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04),0_1px_2px_rgba(0,0,0,0.35)]">
+    <div className="flex h-full min-h-0 flex-col justify-between gap-4 rounded-xl border border-border bg-card p-[clamp(12px,3cqw,20px)] shadow-2xs dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04),0_1px_2px_rgba(0,0,0,0.35)]">
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 className="text-sm font-semibold text-foreground">
+        <div className="min-w-0">
+          <h2 className="truncate text-sm font-semibold text-foreground">
             Revenue vs. Net Profit Breakdown
           </h2>
-          {hoveredBarIdx !== null && profitBars[hoveredBarIdx] ? (
-            <p className="text-xs text-muted-foreground">
-              {profitBars[hoveredBarIdx]!.label}:{" "}
-              {profitBars[hoveredBarIdx]!.display} (
-              {grossSalesNum > 0
-                ? ((profitBars[hoveredBarIdx]!.val / grossSalesNum) * 100).toFixed(1)
-                : "0.0"}
-              % of sales)
-            </p>
-          ) : null}
+          <p className="truncate text-xs tabular-nums text-muted-foreground">
+            {hoveredBarIdx !== null && profitBars[hoveredBarIdx]
+              ? `${profitBars[hoveredBarIdx]!.label}: ${profitBars[hoveredBarIdx]!.display} (${
+                  grossSalesNum > 0
+                    ? ((profitBars[hoveredBarIdx]!.val / grossSalesNum) * 100).toFixed(1)
+                    : "0.0"
+                }% of sales)`
+              : `Gross Sales ${formatCompactMoney(grossSalesNum, sym)} → Net Profit ${
+                  netProfitNum < 0 ? "-" : ""
+                }${formatCompactMoney(Math.abs(netProfitNum), sym)}`}
+          </p>
         </div>
         <Link
           href="/admin/analytics"
@@ -74,7 +75,7 @@ export function RevenueProfitChartBox({
         </Link>
       </div>
 
-      <div ref={setWrapEl} className="relative min-h-[120px] w-full flex-1 overflow-hidden">
+      <div ref={setWrapEl} className="relative min-h-[160px] w-full flex-1 overflow-hidden [.react-grid-item_&]:min-h-0">
         <svg
           viewBox={`0 0 ${profitW} ${profitH}`}
           width={profitW}
@@ -143,7 +144,7 @@ export function RevenueProfitChartBox({
                   rx={6}
                   fill={bar.color}
                   opacity={dimmed ? 0.35 : 0.92}
-                  className="transition-all duration-200 dark:hidden"
+                  className="transition-opacity duration-200 dark:hidden"
                 />
                 <rect
                   x={x}
@@ -153,7 +154,7 @@ export function RevenueProfitChartBox({
                   rx={6}
                   fill={bar.darkColor}
                   opacity={dimmed ? 0.35 : 0.92}
-                  className="hidden transition-all duration-200 dark:block"
+                  className="hidden transition-opacity duration-200 dark:block"
                 />
                 <text
                   x={x + barW / 2}

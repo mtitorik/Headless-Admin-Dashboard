@@ -1,8 +1,17 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Coins, Search, UserCheck, Wallet } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Coins,
+  Package,
+  Search,
+  UserCheck,
+  Wallet,
+} from "lucide-react";
 import { adminFetch } from "@/lib/admin-client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -15,9 +24,24 @@ interface WalletRow {
   id: string;
   phone: string;
   customerId: string | null;
+  customerName: string;
+  address: string | null;
+  orderCount: number;
+  totalSpent: number;
   creditBalance: string;
   coinBalance: number;
   updatedAt: string;
+}
+
+interface CustomerOrderSummary {
+  id: string;
+  orderNumber: string;
+  totalAmount: string;
+  paymentMethod: string;
+  paymentStatus: string;
+  orderStatus: string;
+  address: string | null;
+  createdAt: string;
 }
 
 interface WalletLookupDetail {
@@ -25,6 +49,8 @@ interface WalletLookupDetail {
   creditBalance: string;
   coinBalance: number;
   lifetimeOrderCount: number;
+  fallbackName?: string | null;
+  latestAddress?: string | null;
   customer: {
     id: string;
     name: string;
@@ -32,6 +58,7 @@ interface WalletLookupDetail {
     riskFlag: string;
     isVerified: boolean;
   } | null;
+  orders?: CustomerOrderSummary[];
   transactions: Array<{
     id: string;
     currencyType: "credit" | "coin";
@@ -48,7 +75,12 @@ export default function AdminWalletsPage() {
   const searchParams = useSearchParams();
   const urlPhone = searchParams.get("phone") ?? "";
   const [wallets, setWallets] = React.useState<WalletRow[]>([]);
+  const [sortBy, setSortBy] = React.useState<
+    "recent" | "orders" | "spent" | "credit" | "coins" | "name"
+  >("recent");
+  const [page, setPage] = React.useState(1);
   const [lookupPhone, setLookupPhone] = React.useState("");
+  const detailRef = React.useRef<HTMLDivElement>(null);
   const [selectedWallet, setSelectedWallet] =
     React.useState<WalletLookupDetail | null>(null);
   const [lookingUp, setLookingUp] = React.useState(false);
@@ -85,6 +117,9 @@ export default function AdminWalletsPage() {
       setSelectedWallet(detail);
       setPhone(detail.phone);
       setLookupPhone(detail.phone);
+      requestAnimationFrame(() => {
+        detailRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Lookup failed");
     } finally {
@@ -121,6 +156,47 @@ export default function AdminWalletsPage() {
     }
   }
 
+  const PAGE_SIZE = 10;
+
+  const sortedWallets = React.useMemo(() => {
+    const copy = [...wallets];
+    switch (sortBy) {
+      case "orders":
+        return copy.sort((a, b) => b.orderCount - a.orderCount || b.totalSpent - a.totalSpent);
+      case "spent":
+        return copy.sort((a, b) => b.totalSpent - a.totalSpent || b.orderCount - a.orderCount);
+      case "credit":
+        return copy.sort(
+          (a, b) =>
+            Number.parseFloat(b.creditBalance) -
+            Number.parseFloat(a.creditBalance)
+        );
+      case "coins":
+        return copy.sort((a, b) => b.coinBalance - a.coinBalance);
+      case "name":
+        return copy.sort((a, b) =>
+          a.customerName.localeCompare(b.customerName)
+        );
+      case "recent":
+      default:
+        return copy.sort(
+          (a, b) =>
+            new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
+        );
+    }
+  }, [wallets, sortBy]);
+
+  React.useEffect(() => {
+    setPage(1);
+  }, [sortBy, wallets.length]);
+
+  const totalPages = Math.max(1, Math.ceil(sortedWallets.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  const paginatedWallets = React.useMemo(() => {
+    const start = (currentPage - 1) * PAGE_SIZE;
+    return sortedWallets.slice(start, start + PAGE_SIZE);
+  }, [sortedWallets, currentPage]);
+
   return (
     <div className="space-y-5">
       {/* Hero Phone Lookup Bar */}
@@ -156,9 +232,9 @@ export default function AdminWalletsPage() {
         </div>
       ) : null}
 
-      {/* Selected Phone Wallet Bento Summary + Ledger */}
+      {/* Selected Phone Wallet Bento Summary, Orders & Ledger */}
       {selectedWallet ? (
-        <div className="space-y-4">
+        <div ref={detailRef} className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-3">
             <KpiBentoCard
               icon={Wallet}
@@ -175,12 +251,90 @@ export default function AdminWalletsPage() {
             <KpiBentoCard
               icon={UserCheck}
               label="Linked Identity"
-              value={selectedWallet.customer?.name ?? "Guest Phone"}
+              value={
+                selectedWallet.customer?.name ??
+                selectedWallet.fallbackName ??
+                "Guest Phone"
+              }
               delta={`${selectedWallet.lifetimeOrderCount} orders`}
               deltaTone={selectedWallet.customer ? "positive" : "neutral"}
-              subtext={selectedWallet.phone}
+              subtext={
+                selectedWallet.latestAddress
+                  ? `${selectedWallet.phone} · ${selectedWallet.latestAddress}`
+                  : selectedWallet.phone
+              }
             />
           </div>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Package className="size-4" />
+                Orders by {selectedWallet.customer?.name ?? selectedWallet.fallbackName ?? selectedWallet.phone} (
+                {selectedWallet.orders?.length ?? 0})
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="overflow-x-auto p-0">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-border bg-secondary/60 text-muted-foreground">
+                  <tr>
+                    <th className="whitespace-nowrap px-4 py-2.5">Order #</th>
+                    <th className="whitespace-nowrap px-4 py-2.5">Date</th>
+                    <th className="px-4 py-2.5">Shipping Address</th>
+                    <th className="whitespace-nowrap px-4 py-2.5">Payment</th>
+                    <th className="whitespace-nowrap px-4 py-2.5">Status</th>
+                    <th className="whitespace-nowrap px-4 py-2.5 text-right">Total</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border/70">
+                  {!selectedWallet.orders || selectedWallet.orders.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={6}
+                        className="px-4 py-6 text-center text-muted-foreground"
+                      >
+                        No orders found for this phone number.
+                      </td>
+                    </tr>
+                  ) : (
+                    selectedWallet.orders.map((ord) => (
+                      <tr key={ord.id} className="admin-row-hover">
+                        <td className="whitespace-nowrap px-4 py-2.5 font-mono font-semibold">
+                          <Link
+                            href={`/admin/orders?search=${encodeURIComponent(ord.orderNumber)}`}
+                            className="text-foreground underline-offset-2 hover:underline"
+                          >
+                            {ord.orderNumber}
+                          </Link>
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-2.5 tabular-nums text-muted-foreground">
+                          {new Date(ord.createdAt).toLocaleDateString()}
+                        </td>
+                        <td
+                          className="max-w-[240px] truncate px-4 py-2.5 text-muted-foreground"
+                          title={ord.address ?? undefined}
+                        >
+                          {ord.address ?? "—"}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-2.5 uppercase text-muted-foreground">
+                          {ord.paymentMethod} · {ord.paymentStatus.replace(/_/g, " ")}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-2.5">
+                          <StatusBadge status={ord.orderStatus} />
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-2.5 text-right font-mono font-semibold tabular-nums text-foreground">
+                          ৳{Number(ord.totalAmount).toLocaleString("en-US", {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </CardContent>
+          </Card>
 
           <Card>
             <CardHeader>
@@ -298,49 +452,100 @@ export default function AdminWalletsPage() {
         </Card>
 
         <Card className="lg:col-span-2">
-          <CardHeader>
-            <CardTitle>Active Phone Wallets ({wallets.length})</CardTitle>
+          <CardHeader className="flex-row flex-wrap items-center justify-between gap-2">
+            <CardTitle>
+              Customer &amp; Phone Directory ({sortedWallets.length})
+            </CardTitle>
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] font-medium text-muted-foreground whitespace-nowrap">
+                Sort by:
+              </span>
+              <Select
+                className="h-8 w-40 text-xs"
+                value={sortBy}
+                onChange={(e) =>
+                  setSortBy(
+                    e.target.value as
+                      | "recent"
+                      | "orders"
+                      | "spent"
+                      | "credit"
+                      | "coins"
+                      | "name"
+                  )
+                }
+              >
+                <option value="recent">Latest Activity</option>
+                <option value="orders">Most Orders</option>
+                <option value="spent">Highest Spent</option>
+                <option value="credit">Store Credit</option>
+                <option value="coins">Loyalty Coins</option>
+                <option value="name">Name (A–Z)</option>
+              </Select>
+            </div>
           </CardHeader>
           <CardContent className="overflow-x-auto p-0">
             <table className="w-full text-left text-xs">
               <thead className="border-b border-border bg-secondary/60 text-muted-foreground">
                 <tr>
-                  <th className="px-4 py-2.5">Normalized Phone</th>
-                  <th className="px-4 py-2.5 text-right">Store Credit</th>
-                  <th className="px-4 py-2.5 text-right">Loyalty Coins</th>
-                  <th className="px-4 py-2.5">Identity</th>
+                  <th className="whitespace-nowrap px-4 py-2.5">Customer &amp; Phone</th>
+                  <th className="px-4 py-2.5">Latest Address</th>
+                  <th className="whitespace-nowrap px-4 py-2.5 text-right">Orders</th>
+                  <th className="whitespace-nowrap px-4 py-2.5 text-right">Credit / Coins</th>
+                  <th className="whitespace-nowrap px-4 py-2.5">Identity</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/70">
-                {wallets.length === 0 ? (
+                {paginatedWallets.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={4}
+                      colSpan={5}
                       className="px-4 py-6 text-center text-muted-foreground"
                     >
-                      No wallets created yet.
+                      No customers or wallets recorded yet.
                     </td>
                   </tr>
                 ) : (
-                  wallets.map((w) => (
+                  paginatedWallets.map((w) => (
                     <tr
                       key={w.id}
                       onClick={() => void inspectPhone(w.phone)}
                       className="cursor-pointer transition-colors hover:bg-secondary/40"
                     >
-                      <td className="px-4 py-2.5 font-mono font-semibold text-foreground">
-                        {w.phone}
-                      </td>
-                      <td className="px-4 py-2.5 text-right font-semibold tabular-nums text-emerald-700 dark:text-emerald-300">
-                        ৳{w.creditBalance}
-                      </td>
-                      <td className="px-4 py-2.5 text-right font-semibold tabular-nums text-amber-700 dark:text-amber-300">
-                        {w.coinBalance} coins
-                      </td>
                       <td className="px-4 py-2.5">
+                        <p className="font-medium text-foreground">
+                          {w.customerName}
+                        </p>
+                        <p className="font-mono text-[11px] text-muted-foreground">
+                          {w.phone}
+                        </p>
+                      </td>
+                      <td
+                        className="max-w-[240px] truncate px-4 py-2.5 text-muted-foreground"
+                        title={w.address ?? undefined}
+                      >
+                        {w.address ?? "—"}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums">
+                        <p className="font-mono font-semibold text-foreground">
+                          {w.orderCount}
+                        </p>
+                        <p className="font-mono text-[10.5px] text-muted-foreground">
+                          ৳{w.totalSpent.toLocaleString("en-US", { maximumFractionDigits: 0 })}
+                        </p>
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums">
+                        <p className="font-mono font-semibold text-emerald-700 dark:text-emerald-300">
+                          ৳{w.creditBalance}
+                        </p>
+                        <p className="font-mono text-[10.5px] text-amber-700 dark:text-amber-300">
+                          {w.coinBalance} coins
+                        </p>
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-2.5">
                         <StatusBadge
                           status={w.customerId ? "registered" : "guest"}
-                          label={w.customerId ? "Registered" : "Guest Phone"}
+                          label={w.customerId ? "Registered" : "Guest Order"}
                         />
                       </td>
                     </tr>
@@ -348,6 +553,40 @@ export default function AdminWalletsPage() {
                 )}
               </tbody>
             </table>
+            {sortedWallets.length > PAGE_SIZE ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-2.5 text-xs text-muted-foreground">
+                <span className="tabular-nums">
+                  Showing {(currentPage - 1) * PAGE_SIZE + 1}–
+                  {Math.min(currentPage * PAGE_SIZE, sortedWallets.length)} of{" "}
+                  {sortedWallets.length}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 px-2 text-xs"
+                    disabled={currentPage <= 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  >
+                    <ChevronLeft className="size-3.5" /> Prev
+                  </Button>
+                  <span className="px-1.5 font-mono text-[11px] tabular-nums text-foreground">
+                    {currentPage} / {totalPages}
+                  </span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 px-2 text-xs"
+                    disabled={currentPage >= totalPages}
+                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  >
+                    Next <ChevronRight className="size-3.5" />
+                  </Button>
+                </div>
+              </div>
+            ) : null}
           </CardContent>
         </Card>
       </BentoGrid>

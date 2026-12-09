@@ -27,7 +27,10 @@ import {
   ensureInventoryLevel,
   getDefaultWarehouse,
 } from "@/modules/inventory/inventory.service";
-import { mutateWalletInTx } from "@/modules/wallet/wallet.service";
+import {
+  getOrCreateWalletByPhone,
+  mutateWalletInTx,
+} from "@/modules/wallet/wallet.service";
 import {
   mapOrderToReceiptData,
   type EnrichedOrderForReceipt,
@@ -366,7 +369,15 @@ export async function confirmRtoRestockInspection(
 
 export const adminCreateOrderSchema = z.object({
   customerName: z.string().min(1, "Customer name is required").max(150),
-  customerPhone: z.string().min(8, "Valid phone number is required").max(32),
+  customerPhone: z
+    .string()
+    .trim()
+    .min(11, "Phone number must be exactly 11 digits")
+    .max(32)
+    .refine(
+      (val) => val.replace(/\D/g, "").length === 11,
+      "Phone number must be exactly 11 digits"
+    ),
   shippingAddressLine: z.string().min(3, "Shipping address is required").max(500),
   city: z.string().max(100).optional(),
   area: z.string().max(100).optional(),
@@ -481,12 +492,26 @@ export async function createAdminManualOrder(
   return withTransaction(async (tx) => {
     const defaultWh = await getDefaultWarehouse(tx);
 
-    // Link existing customer if registered with this phone
-    const [existingCustomer] = await tx
+    // Link existing customer or register a customer profile for this phone
+    let [existingCustomer] = await tx
       .select({ id: customers.id })
       .from(customers)
       .where(eq(customers.phone, normalizedPhone))
       .limit(1);
+
+    if (!existingCustomer) {
+      const [createdCustomer] = await tx
+        .insert(customers)
+        .values({
+          name: input.customerName.trim(),
+          phone: normalizedPhone,
+          isVerified: false,
+        })
+        .returning({ id: customers.id });
+      existingCustomer = createdCustomer;
+    }
+
+    await getOrCreateWalletByPhone(tx, normalizedPhone, existingCustomer?.id ?? null);
 
     let subtotal = 0;
     let totalWeightGrams = 0;

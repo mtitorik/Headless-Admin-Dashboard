@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Minus, Plus, Search, ShoppingBag, Trash2, Wallet } from "lucide-react";
+import { Check, ChevronDown, ChevronUp, Minus, Plus, Search, ShoppingBag, Trash2, Wallet, X } from "lucide-react";
 import { adminFetch } from "@/lib/admin-client";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
@@ -84,6 +84,7 @@ export function CreateOrderDrawer({
 
   // Line Items
   const [variantQuery, setVariantQuery] = React.useState("");
+  const [catalogOpen, setCatalogOpen] = React.useState(true);
   const [lines, setLines] = React.useState<CartLine[]>([]);
 
   // Pricing & Status
@@ -98,9 +99,6 @@ export function CreateOrderDrawer({
   const [paymentStatus, setPaymentStatus] = React.useState<
     "unpaid" | "paid" | "pending_delivery_fee"
   >("unpaid");
-  const [orderStatus, setOrderStatus] = React.useState<
-    "confirmed" | "pending" | "packed" | "delivered"
-  >("confirmed");
 
   // Phone-linked wallet preview
   const [walletPreview, setWalletPreview] = React.useState<WalletPreview | null>(
@@ -192,7 +190,6 @@ export function CreateOrderDrawer({
     setCoinsToRedeem("0");
     setPaymentMethod("cod");
     setPaymentStatus("unpaid");
-    setOrderStatus("confirmed");
     setWalletPreview(null);
     setError(null);
   }
@@ -290,6 +287,12 @@ export function CreateOrderDrawer({
     e.preventDefault();
     setError(null);
 
+    const phoneDigits = customerPhone.replace(/\D/g, "").length;
+    if (phoneDigits !== 11) {
+      setError("Phone number must be exactly 11 digits.");
+      return;
+    }
+
     if (lines.length === 0) {
       setError("Please add at least one product item.");
       return;
@@ -318,7 +321,7 @@ export function CreateOrderDrawer({
           coinsToRedeem: coinsInt,
           paymentMethod,
           paymentStatus,
-          orderStatus,
+          orderStatus: "confirmed",
           items: lines.map((l) => ({
             variantId: l.variant.variantId,
             quantity: l.quantity,
@@ -386,12 +389,38 @@ export function CreateOrderDrawer({
               <label className="mb-1 block text-xs font-medium text-foreground">
                 Phone Number *
               </label>
-              <Input
-                required
-                placeholder="e.g. 01711000000"
-                value={customerPhone}
-                onChange={(e) => setCustomerPhone(e.target.value)}
-              />
+              {(() => {
+                const digits = customerPhone.replace(/\D/g, "").length;
+                const invalidPhone =
+                  customerPhone.trim().length > 0 && digits !== 11;
+                return (
+                  <>
+                    <Input
+                      required
+                      type="tel"
+                      inputMode="tel"
+                      minLength={11}
+                      maxLength={32}
+                      placeholder="e.g. 01711000000"
+                      value={customerPhone}
+                      onChange={(e) => setCustomerPhone(e.target.value)}
+                      aria-invalid={invalidPhone}
+                      className={
+                        invalidPhone
+                          ? "border-rose-500/70 focus-visible:ring-rose-500/40"
+                          : ""
+                      }
+                    />
+                    {invalidPhone ? (
+                      <p className="mt-1 text-[11px] font-medium text-rose-600 dark:text-rose-400">
+                        {digits < 11
+                          ? `Enter at least 11 digits (${digits}/11)`
+                          : `Phone number cannot exceed 11 digits (${digits}/11)`}
+                      </p>
+                    ) : null}
+                  </>
+                );
+              })()}
             </div>
           </div>
 
@@ -401,6 +430,8 @@ export function CreateOrderDrawer({
             </label>
             <Input
               required
+              minLength={3}
+              maxLength={500}
               placeholder="House, Road, Block, Landmark..."
               value={shippingAddressLine}
               onChange={(e) => setShippingAddressLine(e.target.value)}
@@ -443,7 +474,11 @@ export function CreateOrderDrawer({
                 {options?.shippingZones.map((z) => (
                   <option key={z.id} value={z.id}>
                     {z.name} ({sym}
-                    {z.baseFee})
+                    {z.baseFee}
+                    {z.freeAboveAmount !== null
+                      ? ` · Free ≥ ${sym}${z.freeAboveAmount}`
+                      : ""}
+                    )
                   </option>
                 ))}
               </Select>
@@ -456,7 +491,13 @@ export function CreateOrderDrawer({
                 type="number"
                 min="0"
                 step="0.01"
-                placeholder={`Auto (${sym}${computedShipping})`}
+                placeholder={
+                  selectedZone &&
+                  selectedZone.freeAboveAmount !== null &&
+                  subtotal >= selectedZone.freeAboveAmount
+                    ? `Auto: FREE (Subtotal ≥ ${sym}${selectedZone.freeAboveAmount})`
+                    : `Auto (${sym}${computedShipping})`
+                }
                 value={customShippingFee}
                 onChange={(e) => setCustomShippingFee(e.target.value)}
               />
@@ -477,139 +518,234 @@ export function CreateOrderDrawer({
 
         {/* 2. Products & Line Items */}
         <section className="space-y-3 border-t border-border pt-5">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            2. Order Items
-          </h3>
-
-          <div className="relative">
-            <Search className="pointer-events-none absolute top-2.5 left-3 size-4 text-muted-foreground" />
-            <Input
-              className="pl-9"
-              placeholder={
-                loadingOpts
-                  ? "Loading catalog variants..."
-                  : "Search product name, variant, or SKU to add..."
-              }
-              value={variantQuery}
-              onChange={(e) => setVariantQuery(e.target.value)}
-            />
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              2. Order Items
+            </h3>
+            <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+              {lines.length === 0
+                ? "0 items selected"
+                : `${lines.reduce((s, l) => s + l.quantity, 0)} unit(s) · ${sym}${subtotal.toLocaleString()}`}
+            </span>
           </div>
 
-          {/* Searchable Variant Picker List */}
-          <div className="max-h-48 divide-y divide-border/70 overflow-y-auto rounded-xl border border-border bg-secondary/20">
-            {filteredVariants.length === 0 ? (
-              <p className="px-3 py-4 text-center text-xs text-muted-foreground">
-                {loadingOpts
-                  ? "Loading products..."
-                  : "No matching active variants found"}
-              </p>
-            ) : (
-              filteredVariants.map((v) => {
-                const outOfStock = !v.isPreorder && v.availableQty <= 0;
-                return (
-                  <button
-                    key={v.variantId}
-                    type="button"
-                    disabled={outOfStock}
-                    onClick={() => addVariant(v)}
-                    className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-xs transition-colors hover:bg-secondary/60 disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer"
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate font-medium text-foreground">
-                        {v.productTitle}{" "}
-                        <span className="font-normal text-muted-foreground">
-                          · {v.variantLabel}
-                        </span>
-                      </p>
-                      <p className="font-mono text-[10.5px] text-muted-foreground">
-                        {v.sku} ·{" "}
-                        {v.isPreorder
-                          ? "Pre-order"
-                          : `Stock: ${v.availableQty}`}
-                      </p>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-2">
-                      <span className="font-mono font-semibold tabular-nums text-foreground">
-                        {sym}
-                        {v.unitPrice.toLocaleString()}
-                      </span>
-                      <span className="inline-flex size-6 items-center justify-center rounded-md border border-border bg-card text-foreground">
-                        <Plus className="size-3" />
-                      </span>
-                    </div>
-                  </button>
-                );
-              })
-            )}
-          </div>
-
-          {/* Selected Cart Lines */}
-          {lines.length > 0 ? (
-            <div className="divide-y divide-border/70 rounded-xl border border-border bg-card">
-              {lines.map((line) => (
-                <div
-                  key={line.variant.variantId}
-                  className="flex items-center justify-between gap-3 px-3 py-2.5 text-xs"
+          {/* Search Catalog */}
+          <div className="flex items-center gap-2">
+            <div className="relative flex-1">
+              <Search className="pointer-events-none absolute top-2.5 left-3 size-4 text-muted-foreground" />
+              <Input
+                className="pr-8 pl-9"
+                placeholder={
+                  loadingOpts
+                    ? "Loading catalog variants..."
+                    : "Search product name, variant, or SKU to add..."
+                }
+                value={variantQuery}
+                onChange={(e) => {
+                  setVariantQuery(e.target.value);
+                  if (!catalogOpen) setCatalogOpen(true);
+                }}
+              />
+              {variantQuery ? (
+                <button
+                  type="button"
+                  onClick={() => setVariantQuery("")}
+                  aria-label="Clear search"
+                  className="absolute top-2.5 right-2.5 rounded p-0.5 text-muted-foreground hover:text-foreground cursor-pointer"
                 >
-                  <div className="min-w-0">
-                    <p className="truncate font-medium text-foreground">
-                      {line.variant.productTitle}
-                    </p>
-                    <p className="font-mono text-[10.5px] text-muted-foreground">
-                      {line.variant.variantLabel} · {sym}
-                      {line.variant.unitPrice.toLocaleString()} each
-                    </p>
-                  </div>
+                  <X className="size-3.5" />
+                </button>
+              ) : null}
+            </div>
+            <button
+              type="button"
+              onClick={() => setCatalogOpen((prev) => !prev)}
+              className="inline-flex h-9 shrink-0 items-center gap-1 rounded-lg border border-border bg-secondary/50 px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground cursor-pointer"
+            >
+              {catalogOpen ? (
+                <>
+                  Hide Catalog <ChevronUp className="size-3.5" />
+                </>
+              ) : (
+                <>
+                  Browse Catalog <ChevronDown className="size-3.5" />
+                </>
+              )}
+            </button>
+          </div>
 
-                  <div className="flex shrink-0 items-center gap-2">
-                    <div className="inline-flex items-center rounded-lg border border-border bg-secondary/40">
+          {/* Catalog Picker (Muted Container, Clearly Labeled) */}
+          {catalogOpen ? (
+            <div className="overflow-hidden rounded-xl border border-dashed border-border bg-secondary/25">
+              <div className="flex items-center justify-between border-b border-border/70 bg-secondary/40 px-3 py-1.5 text-[10.5px] font-medium uppercase tracking-wider text-muted-foreground">
+                <span>Catalog · Click a product to add</span>
+                <span className="font-mono">
+                  {filteredVariants.length} shown
+                </span>
+              </div>
+              <div className="max-h-44 divide-y divide-border/60 overflow-y-auto">
+                {filteredVariants.length === 0 ? (
+                  <p className="px-3 py-4 text-center text-xs text-muted-foreground">
+                    {loadingOpts
+                      ? "Loading products..."
+                      : "No matching active variants found"}
+                  </p>
+                ) : (
+                  filteredVariants.map((v) => {
+                    const outOfStock = !v.isPreorder && v.availableQty <= 0;
+                    const inCart = lines.find(
+                      (l) => l.variant.variantId === v.variantId
+                    );
+                    const lowStock =
+                      !v.isPreorder && v.availableQty > 0 && v.availableQty <= 5;
+                    return (
                       <button
+                        key={v.variantId}
                         type="button"
-                        onClick={() => updateQty(line.variant.variantId, -1)}
-                        className="p-1.5 text-muted-foreground hover:text-foreground cursor-pointer"
-                        aria-label="Decrease quantity"
+                        disabled={outOfStock}
+                        onClick={() => addVariant(v)}
+                        className={`flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-xs transition-colors hover:bg-secondary/70 disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer ${
+                          inCart ? "bg-emerald-500/5" : ""
+                        }`}
                       >
-                        <Minus className="size-3" />
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="truncate font-medium text-foreground">
+                              {v.productTitle}
+                            </p>
+                            <span className="truncate text-[11px] text-muted-foreground">
+                              · {v.variantLabel}
+                            </span>
+                            {inCart ? (
+                              <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                                <Check className="size-2.5" /> In order (
+                                {inCart.quantity})
+                              </span>
+                            ) : null}
+                          </div>
+                          <p className="mt-0.5 font-mono text-[10.5px] text-muted-foreground">
+                            {v.sku} ·{" "}
+                            <span
+                              className={
+                                outOfStock
+                                  ? "font-semibold text-rose-600 dark:text-rose-400"
+                                  : lowStock
+                                    ? "font-medium text-amber-600 dark:text-amber-400"
+                                    : v.isPreorder
+                                      ? "text-sky-600 dark:text-sky-400"
+                                      : ""
+                              }
+                            >
+                              {v.isPreorder
+                                ? "Pre-order"
+                                : outOfStock
+                                  ? "Out of stock"
+                                  : `${v.availableQty} in stock`}
+                            </span>
+                          </p>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2">
+                          <span className="font-mono font-semibold tabular-nums text-foreground">
+                            {sym}
+                            {v.unitPrice.toLocaleString()}
+                          </span>
+                          <span className="inline-flex items-center gap-0.5 rounded-md border border-border bg-card px-2 py-1 text-[11px] font-medium text-foreground shadow-2xs">
+                            <Plus className="size-3" />
+                            {inCart ? "1" : "Add"}
+                          </span>
+                        </div>
                       </button>
-                      <span className="min-w-6 text-center font-mono text-xs font-semibold tabular-nums text-foreground">
-                        {line.quantity}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => updateQty(line.variant.variantId, 1)}
-                        className="p-1.5 text-muted-foreground hover:text-foreground cursor-pointer"
-                        aria-label="Increase quantity"
-                      >
-                        <Plus className="size-3" />
-                      </button>
-                    </div>
-
-                    <span className="w-20 text-right font-mono font-semibold tabular-nums text-foreground">
-                      {sym}
-                      {(
-                        line.variant.unitPrice * line.quantity
-                      ).toLocaleString()}
-                    </span>
-
-                    <button
-                      type="button"
-                      onClick={() => removeLine(line.variant.variantId)}
-                      className="rounded-md p-1 text-muted-foreground hover:bg-rose-500/10 hover:text-rose-500 cursor-pointer"
-                      aria-label="Remove item"
-                    >
-                      <Trash2 className="size-3.5" />
-                    </button>
-                  </div>
-                </div>
-              ))}
+                    );
+                  })
+                )}
+              </div>
             </div>
           ) : null}
+
+          {/* Selected Cart Lines (Elevated Order Summary Card) */}
+          <div className="overflow-hidden rounded-xl border border-border bg-card shadow-2xs">
+            <div className="flex items-center justify-between border-b border-border bg-secondary/30 px-3 py-2 text-[11px]">
+              <span className="inline-flex items-center gap-1.5 font-semibold uppercase tracking-wider text-foreground">
+                <ShoppingBag className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+                In This Order ({lines.length})
+              </span>
+              <span className="font-mono font-semibold tabular-nums text-foreground">
+                Subtotal: {sym}
+                {subtotal.toLocaleString()}
+              </span>
+            </div>
+
+            {lines.length === 0 ? (
+              <p className="px-3 py-5 text-center text-xs text-muted-foreground">
+                No items added yet — search or click a product above to add it to this order.
+              </p>
+            ) : (
+              <div className="divide-y divide-border/70">
+                {lines.map((line) => (
+                  <div
+                    key={line.variant.variantId}
+                    className="flex flex-wrap items-center justify-between gap-3 px-3 py-2.5 text-xs"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-medium text-foreground">
+                        {line.variant.productTitle}
+                      </p>
+                      <p className="font-mono text-[10.5px] text-muted-foreground">
+                        {line.variant.variantLabel} · {sym}
+                        {line.variant.unitPrice.toLocaleString()} each
+                      </p>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-2">
+                      <div className="inline-flex items-center rounded-lg border border-border bg-secondary/40">
+                        <button
+                          type="button"
+                          onClick={() => updateQty(line.variant.variantId, -1)}
+                          className="p-1.5 text-muted-foreground hover:text-foreground cursor-pointer"
+                          aria-label="Decrease quantity"
+                        >
+                          <Minus className="size-3" />
+                        </button>
+                        <span className="min-w-6 text-center font-mono text-xs font-semibold tabular-nums text-foreground">
+                          {line.quantity}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => updateQty(line.variant.variantId, 1)}
+                          className="p-1.5 text-muted-foreground hover:text-foreground cursor-pointer"
+                          aria-label="Increase quantity"
+                        >
+                          <Plus className="size-3" />
+                        </button>
+                      </div>
+
+                      <span className="w-20 text-right font-mono font-semibold tabular-nums text-foreground">
+                        {sym}
+                        {(
+                          line.variant.unitPrice * line.quantity
+                        ).toLocaleString()}
+                      </span>
+
+                      <button
+                        type="button"
+                        onClick={() => removeLine(line.variant.variantId)}
+                        className="rounded-md p-1 text-muted-foreground hover:bg-rose-500/10 hover:text-rose-500 cursor-pointer"
+                        aria-label="Remove item"
+                      >
+                        <Trash2 className="size-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </section>
 
-        {/* 3. Payment, Discounts & Status */}
+        {/* 3. Payment & Discounts */}
         <section className="space-y-3 border-t border-border pt-5">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            3. Payment, Discounts &amp; Status
+            3. Payment &amp; Discounts
           </h3>
 
           <div className="grid gap-3 sm:grid-cols-2">
@@ -675,7 +811,7 @@ export function CreateOrderDrawer({
             </div>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-medium text-foreground">
                 Payment Method
@@ -715,28 +851,6 @@ export function CreateOrderDrawer({
                 </option>
               </Select>
             </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-foreground">
-                Order Status
-              </label>
-              <Select
-                value={orderStatus}
-                onChange={(e) =>
-                  setOrderStatus(
-                    e.target.value as
-                      | "confirmed"
-                      | "pending"
-                      | "packed"
-                      | "delivered"
-                  )
-                }
-              >
-                <option value="confirmed">Confirmed</option>
-                <option value="pending">Pending</option>
-                <option value="packed">Packed</option>
-                <option value="delivered">Delivered</option>
-              </Select>
-            </div>
           </div>
 
           {/* Live Breakdown Summary */}
@@ -748,12 +862,38 @@ export function CreateOrderDrawer({
                 {subtotal.toFixed(2)}
               </span>
             </div>
-            <div className="flex justify-between text-muted-foreground">
-              <span>Delivery Fee</span>
-              <span className="font-mono text-foreground">
+            <div className="flex items-center justify-between gap-2 text-muted-foreground">
+              <span>
+                Delivery Fee
+                {customShippingFee.trim() === "" &&
+                selectedZone &&
+                selectedZone.freeAboveAmount !== null &&
+                subtotal >= selectedZone.freeAboveAmount ? (
+                  <span className="ml-1.5 text-[11px] text-emerald-600 dark:text-emerald-400">
+                    (Free ≥ {sym}
+                    {selectedZone.freeAboveAmount})
+                  </span>
+                ) : null}
+              </span>
+              <span className="flex items-center gap-2 font-mono text-foreground">
                 {computedShipping > 0
                   ? `${sym}${computedShipping.toFixed(2)}`
                   : "FREE"}
+                {customShippingFee.trim() === "" &&
+                selectedZone &&
+                selectedZone.baseFee > 0 &&
+                computedShipping === 0 ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCustomShippingFee(String(selectedZone.baseFee))
+                    }
+                    className="rounded border border-border bg-card px-1.5 py-0.5 font-sans text-[10.5px] font-medium text-foreground hover:bg-secondary cursor-pointer"
+                  >
+                    Charge {sym}
+                    {selectedZone.baseFee}
+                  </button>
+                ) : null}
               </span>
             </div>
             {discountNum > 0 ? (

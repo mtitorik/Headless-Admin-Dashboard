@@ -83,29 +83,25 @@ export function ConversionFunnelChartBox({
   const maxTrendViews = Math.max(1, ...dailyTrend.map((d) => d.views));
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 rounded-xl border border-border bg-card p-5 shadow-2xs dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04),0_1px_2px_rgba(0,0,0,0.35)]">
+    <div className="flex h-full min-h-0 flex-col gap-3 rounded-xl border border-border bg-card p-[clamp(12px,3cqw,20px)] shadow-2xs dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04),0_1px_2px_rgba(0,0,0,0.35)]">
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 className="text-sm font-semibold text-foreground">
+        <div className="min-w-0">
+          <h2 className="truncate text-sm font-semibold text-foreground">
             View &amp; Conversion Retention Funnel
           </h2>
-          {funnelView === "trend" &&
-          hoveredTrendIdx !== null &&
-          dailyTrend[hoveredTrendIdx] ? (
-            <p className="text-xs text-muted-foreground">
-              {dailyTrend[hoveredTrendIdx]!.date} ·{" "}
-              {dailyTrend[hoveredTrendIdx]!.views} views ·{" "}
-              {dailyTrend[hoveredTrendIdx]!.purchases} purchases
-            </p>
-          ) : funnelView === "funnel" &&
-            hoveredFunnelIdx !== null &&
-            funnelValues[hoveredFunnelIdx] ? (
-            <p className="text-xs text-muted-foreground">
-              {funnelValues[hoveredFunnelIdx]!.stage}:{" "}
-              {funnelValues[hoveredFunnelIdx]!.count} (
-              {funnelValues[hoveredFunnelIdx]!.conv}% step conv)
-            </p>
-          ) : null}
+          <p className="truncate text-xs tabular-nums text-muted-foreground">
+            {funnelView === "trend" &&
+            hoveredTrendIdx !== null &&
+            dailyTrend[hoveredTrendIdx]
+              ? `${dailyTrend[hoveredTrendIdx]!.date} · ${dailyTrend[hoveredTrendIdx]!.views} views · ${dailyTrend[hoveredTrendIdx]!.purchases} purchases`
+              : funnelView === "funnel" &&
+                  hoveredFunnelIdx !== null &&
+                  funnelValues[hoveredFunnelIdx]
+                ? `${funnelValues[hoveredFunnelIdx]!.stage}: ${funnelValues[hoveredFunnelIdx]!.count} (${funnelValues[hoveredFunnelIdx]!.conv}% step conv)`
+                : funnelView === "trend"
+                  ? "Daily product views vs. completed purchases"
+                  : "Stage-by-stage storefront conversion drop-off"}
+          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <SegmentedTabs
@@ -132,7 +128,7 @@ export function ConversionFunnelChartBox({
         </div>
       </div>
 
-      <div ref={setWrapEl} className="relative min-h-[120px] w-full flex-1 overflow-hidden">
+      <div ref={setWrapEl} className="relative min-h-[160px] w-full flex-1 overflow-hidden [.react-grid-item_&]:min-h-0">
         {funnelView === "trend" ? (
           dailyTrend.length === 0 ? (
             <p className="py-12 text-center text-xs text-muted-foreground">
@@ -232,7 +228,9 @@ export function ConversionFunnelChartBox({
 
                       {pts.map((p, i) => {
                         const showLabel =
-                          i === 0 || i === n - 1 || i === Math.floor(n / 2);
+                          i === 0 ||
+                          i === n - 1 ||
+                          (funnelW >= 300 && i === Math.floor(n / 2));
                         return (
                           <g
                             key={p.pt.date}

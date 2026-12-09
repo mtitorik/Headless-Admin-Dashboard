@@ -15,9 +15,16 @@ export type DashboardWidgetId =
   | "fulfillment_health"
   | "conversion_funnel"
   | "top_performers"
-  | "site_health"
   | "quick_shortcuts"
-  | "low_stock_watchlist";
+  | "low_stock_watchlist"
+  | "order_status_pipeline"
+  | "orders_aov_chart"
+  | "wishlist_insights"
+  | "abandoned_carts"
+  | "payment_zone_mix"
+  | "customer_loyalty"
+  | "recent_orders"
+  | "traffic_overview";
 
 export interface DashboardWidgetMeta {
   id: DashboardWidgetId;
@@ -70,7 +77,7 @@ export const DASHBOARD_WIDGET_REGISTRY: DashboardWidgetMeta[] = [
     description: "Pending operational tasks & alerts",
     defaultPos: { x: 0, y: 4, w: 24, h: 6 },
     minW: 6,
-    minH: 4,
+    minH: 2,
   },
   {
     id: "revenue_profit_breakdown",
@@ -105,12 +112,12 @@ export const DASHBOARD_WIDGET_REGISTRY: DashboardWidgetMeta[] = [
     minH: 7,
   },
   {
-    id: "site_health",
-    title: "Site Health & Live Traffic",
-    description: "Live visitors, load time, DB latency & crashes",
-    defaultPos: { x: 0, y: 31, w: 24, h: 7 },
+    id: "traffic_overview",
+    title: "Traffic & Live Health",
+    description: "Visitors, sources, devices, active pages & site health telemetry",
+    defaultPos: { x: 0, y: 31, w: 24, h: 5 },
     minW: 8,
-    minH: 5,
+    minH: 4,
   },
   {
     id: "quick_shortcuts",
@@ -129,6 +136,62 @@ export const DASHBOARD_WIDGET_REGISTRY: DashboardWidgetMeta[] = [
     minW: 6,
     minH: 4,
     defaultHidden: true,
+  },
+  {
+    id: "order_status_pipeline",
+    title: "Orders Pipeline",
+    description: "Live order counts by status, today's orders & AOV",
+    defaultPos: { x: 0, y: 38, w: 24, h: 6 },
+    minW: 8,
+    minH: 5,
+  },
+  {
+    id: "orders_aov_chart",
+    title: "Orders & AOV Trend",
+    description: "Daily order volume & average order value chart",
+    defaultPos: { x: 0, y: 44, w: 14, h: 10 },
+    minW: 8,
+    minH: 7,
+  },
+  {
+    id: "wishlist_insights",
+    title: "Wishlist Insights",
+    description: "Wishlist count, potential value, trend & top saved items",
+    defaultPos: { x: 14, y: 44, w: 10, h: 10 },
+    minW: 8,
+    minH: 7,
+  },
+  {
+    id: "abandoned_carts",
+    title: "Abandoned Carts",
+    description: "Active vs. idle carts, unrecovered value & top items",
+    defaultPos: { x: 0, y: 54, w: 8, h: 9 },
+    minW: 6,
+    minH: 6,
+  },
+  {
+    id: "payment_zone_mix",
+    title: "Payment & Zone Mix",
+    description: "COD vs. prepaid split, RTO comparison & top zones",
+    defaultPos: { x: 8, y: 54, w: 8, h: 9 },
+    minW: 6,
+    minH: 6,
+  },
+  {
+    id: "customer_loyalty",
+    title: "Customer & Loyalty",
+    description: "New vs. repeat buyers, wallet credits, coins & risk flags",
+    defaultPos: { x: 16, y: 54, w: 8, h: 9 },
+    minW: 6,
+    minH: 6,
+  },
+  {
+    id: "recent_orders",
+    title: "Recent Orders",
+    description: "Live feed of the latest incoming orders",
+    defaultPos: { x: 0, y: 63, w: 24, h: 9 },
+    minW: 8,
+    minH: 6,
   },
 ];
 

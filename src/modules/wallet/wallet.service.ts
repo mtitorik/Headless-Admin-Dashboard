@@ -228,9 +228,92 @@ export async function getWalletSummaryByPhone(rawPhone: string) {
 }
 
 export async function listAdminWallets() {
-  return db
-    .select()
-    .from(customerWallets)
-    .orderBy(desc(customerWallets.updatedAt))
-    .limit(200);
+  const result = await db.execute(sql`
+    WITH latest_orders AS (
+      SELECT DISTINCT ON (customer_phone)
+        customer_phone,
+        customer_name,
+        shipping_address_json,
+        created_at
+      FROM orders
+      ORDER BY customer_phone, created_at DESC
+    ),
+    order_stats AS (
+      SELECT
+        customer_phone,
+        COUNT(*)::int AS order_count,
+        COALESCE(SUM(total_amount::numeric) FILTER (WHERE order_status != 'cancelled'), 0)::float8 AS total_spent,
+        MAX(created_at) AS last_order_at
+      FROM orders
+      GROUP BY customer_phone
+    ),
+    all_phones AS (
+      SELECT phone FROM customer_wallets
+      UNION
+      SELECT phone FROM customers
+      UNION
+      SELECT customer_phone AS phone FROM orders
+    )
+    SELECT
+      COALESCE(cw.id::text, ap.phone) AS id,
+      ap.phone,
+      COALESCE(cw.customer_id, c.id) AS customer_id,
+      COALESCE(NULLIF(TRIM(c.name), ''), NULLIF(TRIM(lo.customer_name), ''), 'Guest Customer') AS customer_name,
+      lo.shipping_address_json AS latest_address,
+      COALESCE(os.order_count, 0)::int AS order_count,
+      COALESCE(os.total_spent, 0)::float8 AS total_spent,
+      COALESCE(cw.credit_balance, 0)::numeric(12,2)::text AS credit_balance,
+      COALESCE(cw.coin_balance, 0)::int AS coin_balance,
+      GREATEST(
+        COALESCE(cw.updated_at, to_timestamp(0)),
+        COALESCE(c.updated_at, to_timestamp(0)),
+        COALESCE(os.last_order_at, to_timestamp(0))
+      ) AS updated_at
+    FROM all_phones ap
+    LEFT JOIN customer_wallets cw ON cw.phone = ap.phone
+    LEFT JOIN customers c ON c.phone = ap.phone
+    LEFT JOIN latest_orders lo ON lo.customer_phone = ap.phone
+    LEFT JOIN order_stats os ON os.customer_phone = ap.phone
+    ORDER BY updated_at DESC
+    LIMIT 250
+  `);
+
+  return (
+    result.rows as Array<{
+      id: string;
+      phone: string;
+      customer_id: string | null;
+      customer_name: string;
+      latest_address: {
+        addressLine?: string;
+        area?: string;
+        city?: string;
+      } | null;
+      order_count: number;
+      total_spent: number;
+      credit_balance: string;
+      coin_balance: number;
+      updated_at: string | Date;
+    }>
+  ).map((r) => {
+    const addr = r.latest_address;
+    const addressParts = addr
+      ? [addr.addressLine, addr.area, addr.city].filter(Boolean)
+      : [];
+    return {
+      id: r.id,
+      phone: r.phone,
+      customerId: r.customer_id,
+      customerName: r.customer_name,
+      address: addressParts.join(", ") || null,
+      orderCount: Number(r.order_count ?? 0),
+      totalSpent: Number(r.total_spent ?? 0),
+      creditBalance: String(r.credit_balance ?? "0.00"),
+      coinBalance: Number(r.coin_balance ?? 0),
+      updatedAt:
+        r.updated_at instanceof Date
+          ? r.updated_at.toISOString()
+          : String(r.updated_at),
+    };
+  });
 }

@@ -37,8 +37,32 @@ import {
   type ProfitBarItem,
   RevenueProfitChartBox,
 } from "@/components/admin/overview/revenue-profit-chart-box";
-import { SiteHealthBox } from "@/components/admin/overview/site-health-box";
 import { TopPerformersBox } from "@/components/admin/overview/top-performers-box";
+import { OrderStatusPipelineBox } from "@/components/admin/overview/order-status-pipeline-box";
+import { OrdersAovChartBox } from "@/components/admin/overview/orders-aov-chart-box";
+import { WishlistInsightsBox } from "@/components/admin/overview/wishlist-insights-box";
+import { AbandonedCartsBox } from "@/components/admin/overview/abandoned-carts-box";
+import { PaymentZoneMixBox } from "@/components/admin/overview/payment-zone-mix-box";
+import { CustomerLoyaltyBox } from "@/components/admin/overview/customer-loyalty-box";
+import { RecentOrdersBox } from "@/components/admin/overview/recent-orders-box";
+import { TrafficOverviewBox } from "@/components/admin/overview/traffic-overview-box";
+
+const NON_SCROLLABLE_WIDGETS = new Set<string>([
+  "conversion_funnel",
+  "revenue_profit_breakdown",
+  "orders_aov_chart",
+  "wishlist_insights",
+]);
+
+const AUTO_REFRESH_MS = 60_000;
+
+let clientOverviewCache: {
+  days: string;
+  data: CommandCenterPayload;
+  healthSnap: OverviewHealthSnapshot | null;
+  fetchedWidgets: Set<string>;
+  lastUpdated: Date;
+} | null = null;
 
 export function OverviewClient({
   initialLayout,
@@ -46,20 +70,37 @@ export function OverviewClient({
   initialLayout: DashboardLayoutPreference;
 }) {
   const [days, setDays] = React.useState<"1" | "7" | "30" | "90">("30");
-  const [data, setData] = React.useState<CommandCenterPayload | null>(null);
-  const [healthSnap, setHealthSnap] = React.useState<OverviewHealthSnapshot | null>(
-    null
+  const [data, setData] = React.useState<CommandCenterPayload | null>(
+    () => (clientOverviewCache?.days === "30" ? clientOverviewCache.data : null)
   );
-  const [loading, setLoading] = React.useState(true);
+  const [healthSnap, setHealthSnap] = React.useState<OverviewHealthSnapshot | null>(
+    () =>
+      clientOverviewCache?.days === "30" ? clientOverviewCache.healthSnap : null
+  );
+  const [loading, setLoading] = React.useState(
+    () => !(clientOverviewCache?.days === "30")
+  );
   const [refreshing, setRefreshing] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
-  const [lastUpdated, setLastUpdated] = React.useState<Date | null>(null);
+  const [lastUpdated, setLastUpdated] = React.useState<Date | null>(
+    () =>
+      clientOverviewCache?.days === "30" ? clientOverviewCache.lastUpdated : null
+  );
+  const [refreshCycle, setRefreshCycle] = React.useState(0);
 
   const [layoutPref, setLayoutPref] = React.useState<DashboardLayoutPreference>(
     initialLayout
   );
   const [customizing, setCustomizing] = React.useState(false);
+  const [actionQueueAutoH, setActionQueueAutoH] = React.useState<number | null>(
+    null
+  );
   const saveTimerRef = React.useRef<number | null>(null);
+  const fetchedWidgetsRef = React.useRef<Set<string>>(
+    clientOverviewCache?.days === "30"
+      ? new Set(clientOverviewCache.fetchedWidgets)
+      : new Set()
+  );
   const { width: gridWidth, containerRef: gridContainerRef, mounted: gridMounted } =
     useContainerWidth();
 
@@ -116,21 +157,58 @@ export function OverviewClient({
     }
   }
 
+  const visibleWidgetIds = React.useMemo(
+    () =>
+      layoutPref.widgets
+        .filter((w) => !w.hidden)
+        .map((w) => w.id)
+        .sort(),
+    [layoutPref.widgets]
+  );
+  const visibleWidgetKey = visibleWidgetIds.join(",");
+  const hasSiteHealth = visibleWidgetIds.includes("traffic_overview");
+  const visibleWidgetKeyRef = React.useRef(visibleWidgetKey);
+  const hasSiteHealthRef = React.useRef(hasSiteHealth);
+  visibleWidgetKeyRef.current = visibleWidgetKey;
+  hasSiteHealthRef.current = hasSiteHealth;
+
   const fetchData = React.useCallback(
-    async (silent = false) => {
+    async (options?: { silent?: boolean; forceFresh?: boolean }) => {
+      const silent = Boolean(options?.silent);
+      const forceFresh = Boolean(options?.forceFresh);
+      const widgetParam = visibleWidgetKeyRef.current;
+      const includeHealth = hasSiteHealthRef.current;
+      const freshQs = forceFresh ? "&fresh=1" : "";
+
       if (!silent) setLoading(true);
       else setRefreshing(true);
       setError(null);
       try {
         const [res, hRes] = await Promise.all([
-          adminFetch<CommandCenterPayload>(`/api/admin/command-center?days=${days}`),
-          adminFetch<OverviewHealthSnapshot>("/api/admin/health?ping=0&range=24h").catch(
-            () => null
+          adminFetch<CommandCenterPayload>(
+            `/api/admin/command-center?days=${days}&widgets=${encodeURIComponent(widgetParam)}${freshQs}`
           ),
+          includeHealth
+            ? adminFetch<OverviewHealthSnapshot>(
+                `/api/admin/health?ping=0&range=24h${freshQs}`
+              ).catch(() => null)
+            : Promise.resolve(null),
         ]);
+        const updatedAt = new Date();
+        const nextFetched = new Set(
+          widgetParam ? widgetParam.split(",").filter(Boolean) : []
+        );
+        fetchedWidgetsRef.current = nextFetched;
         setData(res);
-        if (hRes) setHealthSnap(hRes);
-        setLastUpdated(new Date());
+        if (includeHealth && hRes) setHealthSnap(hRes);
+        setLastUpdated(updatedAt);
+        clientOverviewCache = {
+          days,
+          data: res,
+          healthSnap: includeHealth ? hRes : healthSnap,
+          fetchedWidgets: nextFetched,
+          lastUpdated: updatedAt,
+        };
       } catch (err) {
         if (!silent) {
           setError(err instanceof Error ? err.message : "Failed to load overview");
@@ -140,18 +218,42 @@ export function OverviewClient({
         setRefreshing(false);
       }
     },
-    [days]
+    [days, healthSnap]
   );
 
+  // Initial load & when `days` changes (render cached snapshot immediately if available)
   React.useEffect(() => {
-    void fetchData(false);
-  }, [fetchData]);
+    const hasWarm = clientOverviewCache?.days === days;
+    void fetchData({ silent: hasWarm, forceFresh: false });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [days]);
 
+  // If user re-enables a widget that wasn't fetched yet, fetch only once in background
+  React.useEffect(() => {
+    if (loading) return;
+    const needsNewData = visibleWidgetIds.some(
+      (id) => !fetchedWidgetsRef.current.has(id)
+    );
+    if (needsNewData) {
+      void fetchData({ silent: true, forceFresh: false });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visibleWidgetKey]);
+
+  // Auto-refresh every 60 seconds (resets whenever manual Refresh is clicked)
   React.useEffect(() => {
     const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") void fetchData(true);
-    }, 30_000);
+      if (document.visibilityState === "visible") {
+        void fetchData({ silent: true, forceFresh: false });
+      }
+    }, AUTO_REFRESH_MS);
     return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [days, refreshCycle]);
+
+  const handleManualRefresh = React.useCallback(() => {
+    setRefreshCycle((c) => c + 1);
+    void fetchData({ silent: true, forceFresh: true });
   }, [fetchData]);
 
   const sym = data?.store.currencySymbol ?? "৳";
@@ -297,7 +399,21 @@ export function OverviewClient({
           />
         );
       case "action_queue":
-        return <ActionQueueBox loading={loading} items={attentionItems} />;
+        return (
+          <ActionQueueBox
+            loading={loading}
+            items={attentionItems}
+            density={layoutPref.density}
+            onIntrinsicHeightChange={(px) => {
+              const marginY = layoutPref.density === "compact" ? 12 : 16;
+              const rows = Math.max(
+                2,
+                Math.min(20, Math.ceil((px + marginY) / (28 + marginY)))
+              );
+              setActionQueueAutoH((prev) => (prev === rows ? prev : rows));
+            }}
+          />
+        );
       case "revenue_profit_breakdown":
         return (
           <RevenueProfitChartBox
@@ -331,8 +447,6 @@ export function OverviewClient({
             topCategory={topCat}
           />
         );
-      case "site_health":
-        return <SiteHealthBox healthSnap={healthSnap} />;
       case "quick_shortcuts":
         return <QuickShortcutsBox />;
       case "low_stock_watchlist":
@@ -342,6 +456,64 @@ export function OverviewClient({
             pendingOperations={attentionItems.length}
           />
         );
+      case "order_status_pipeline":
+        return (
+          <OrderStatusPipelineBox
+            sym={sym}
+            orderBreakdown={data?.analytics.orderBreakdown}
+          />
+        );
+      case "orders_aov_chart":
+        return (
+          <OrdersAovChartBox
+            sym={sym}
+            orderBreakdown={data?.analytics.orderBreakdown}
+          />
+        );
+      case "wishlist_insights":
+        return (
+          <WishlistInsightsBox
+            sym={sym}
+            wishlistSummary={data?.analytics.wishlistSummary}
+            dailyTrend={dailyTrend}
+          />
+        );
+      case "abandoned_carts":
+        return (
+          <AbandonedCartsBox
+            sym={sym}
+            cartSummary={data?.analytics.cartSummary}
+          />
+        );
+      case "payment_zone_mix":
+        return (
+          <PaymentZoneMixBox
+            sym={sym}
+            paymentMix={data?.analytics.orderBreakdown?.paymentMix}
+            zonePerformance={data?.analytics.zonePerformance}
+          />
+        );
+      case "customer_loyalty":
+        return (
+          <CustomerLoyaltyBox
+            sym={sym}
+            customerLoyalty={data?.analytics.customerLoyalty}
+          />
+        );
+      case "recent_orders":
+        return (
+          <RecentOrdersBox
+            sym={sym}
+            orders={data?.recentOrders ?? []}
+          />
+        );
+      case "traffic_overview":
+        return (
+          <TrafficOverviewBox
+            trafficSummary={data?.analytics.trafficSummary}
+            healthSnap={healthSnap}
+          />
+        );
       default:
         return null;
     }
@@ -349,12 +521,16 @@ export function OverviewClient({
 
   const rglLayout: Layout = visibleWidgets.map((w) => {
     const meta = DASHBOARD_WIDGET_REGISTRY.find((m) => m.id === w.id);
+    const autoH =
+      w.id === "action_queue" && actionQueueAutoH !== null
+        ? actionQueueAutoH
+        : w.h;
     return {
       i: w.id,
       x: w.x,
       y: w.y,
       w: w.w,
-      h: w.h,
+      h: autoH,
       minW: meta?.minW ?? 4,
       minH: meta?.minH ?? 3,
     };
@@ -365,7 +541,7 @@ export function OverviewClient({
       <OverviewToolbar
         lastUpdated={lastUpdated}
         refreshing={refreshing}
-        onRefresh={() => void fetchData(true)}
+        onRefresh={handleManualRefresh}
         days={days}
         onDaysChange={setDays}
         customizing={customizing}
@@ -395,7 +571,9 @@ export function OverviewClient({
                 cfg.id === "action_queue" ||
                 cfg.id === "revenue_profit_breakdown" ||
                 cfg.id === "conversion_funnel" ||
-                cfg.id === "site_health";
+                cfg.id === "order_status_pipeline" ||
+                cfg.id === "recent_orders" ||
+                cfg.id === "traffic_overview";
               return (
                 <div
                   key={cfg.id}
@@ -409,10 +587,7 @@ export function OverviewClient({
                     title={meta.title}
                     density={layoutPref.density}
                     customizing={false}
-                    scrollable={
-                      cfg.id !== "conversion_funnel" &&
-                      cfg.id !== "revenue_profit_breakdown"
-                    }
+                    scrollable={!NON_SCROLLABLE_WIDGETS.has(cfg.id)}
                     onHide={() => updateWidget(cfg.id, { hidden: true })}
                   >
                     {content}
@@ -429,7 +604,7 @@ export function OverviewClient({
             gridConfig={{
               cols: DASHBOARD_COLS,
               rowHeight: 28,
-              margin: layoutPref.density === "compact" ? [10, 10] : [14, 14],
+              margin: layoutPref.density === "compact" ? [12, 12] : [16, 16],
               containerPadding: [0, 0],
             }}
             dragConfig={{
@@ -454,10 +629,7 @@ export function OverviewClient({
                     title={meta.title}
                     density={layoutPref.density}
                     customizing={customizing}
-                    scrollable={
-                      cfg.id !== "conversion_funnel" &&
-                      cfg.id !== "revenue_profit_breakdown"
-                    }
+                    scrollable={!NON_SCROLLABLE_WIDGETS.has(cfg.id)}
                     onHide={() => updateWidget(cfg.id, { hidden: true })}
                   >
                     {content}

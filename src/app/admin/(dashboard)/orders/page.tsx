@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Copy,
@@ -109,6 +110,89 @@ function formatRelativeTime(iso: string): string {
   });
 }
 
+const COURIER_PROVIDERS = [
+  { value: "steadfast", label: "Steadfast" },
+  { value: "pathao", label: "Pathao" },
+  { value: "redx", label: "RedX" },
+  { value: "mock", label: "Mock Courier" },
+] as const;
+
+function BookViaDropdown({
+  label = "Book via",
+  variant = "outline",
+  direction = "down",
+  buttonClassName,
+  onSelect,
+}: {
+  label?: string;
+  variant?: "default" | "outline";
+  direction?: "down" | "up";
+  buttonClassName?: string;
+  onSelect: (provider: string) => void;
+}) {
+  const [open, setOpen] = React.useState(false);
+  const wrapRef = React.useRef<HTMLDivElement>(null);
+
+  React.useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
+  return (
+    <div ref={wrapRef} className="relative inline-block">
+      <Button
+        type="button"
+        size="sm"
+        variant={variant}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        className={buttonClassName}
+        onClick={() => setOpen((prev) => !prev)}
+      >
+        <Truck className="size-3" />
+        <span>{label}</span>
+        <ChevronDown className="size-3 opacity-70" />
+      </Button>
+      {open ? (
+        <div
+          role="menu"
+          className={`absolute right-0 z-40 min-w-[150px] overflow-hidden rounded-xl border border-border bg-card p-1 shadow-lg ${
+            direction === "up" ? "bottom-full mb-1.5" : "top-full mt-1.5"
+          }`}
+        >
+          {COURIER_PROVIDERS.map((p) => (
+            <button
+              key={p.value}
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setOpen(false);
+                onSelect(p.value);
+              }}
+              className="flex w-full cursor-pointer items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-foreground transition-colors hover:bg-secondary"
+            >
+              <span>{p.label}</span>
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 export default function AdminOrdersPage() {
   const searchParams = useSearchParams();
   const toast = useToast();
@@ -128,7 +212,6 @@ export default function AdminOrdersPage() {
   const [courierFilter, setCourierFilter] = React.useState("all");
   const [page, setPage] = React.useState(1);
   const [selectedIds, setSelectedIds] = React.useState<string[]>([]);
-  const [courierProvider, setCourierProvider] = React.useState("steadfast");
   const [copiedKey, setCopiedKey] = React.useState<string | null>(null);
   const [createOpen, setCreateOpen] = React.useState(urlNew);
   const [duplicatePrefill, setDuplicatePrefill] =
@@ -348,17 +431,17 @@ export default function AdminOrdersPage() {
     }
   }
 
-  async function bookCourier(orderIds: string[]) {
+  async function bookCourier(orderIds: string[], provider: string) {
     try {
       const res = await adminFetch<{ bookedCount: number }>(
         "/api/admin/orders/book-courier",
         {
           method: "POST",
-          body: JSON.stringify({ orderIds, courierProvider }),
+          body: JSON.stringify({ orderIds, courierProvider: provider }),
         }
       );
       setSelectedIds([]);
-      toast.success(`Booked ${res.bookedCount} order(s) to ${courierProvider}.`);
+      toast.success(`Booked ${res.bookedCount} order(s) to ${provider}.`);
       await load();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Courier booking failed");
@@ -487,17 +570,6 @@ export default function AdminOrdersPage() {
           >
             <Download className="size-3.5" /> Export CSV
           </Button>
-          <Select
-            className="w-32"
-            value={courierProvider}
-            onChange={(e) => setCourierProvider(e.target.value)}
-            title="Default courier for 1-click booking"
-          >
-            <option value="steadfast">Steadfast</option>
-            <option value="pathao">Pathao</option>
-            <option value="redx">RedX</option>
-            <option value="mock">Mock Courier</option>
-          </Select>
           <Button
             size="sm"
             onClick={() => {
@@ -739,14 +811,14 @@ export default function AdminOrdersPage() {
                             </p>
                           </div>
                         ) : ["confirmed", "packed"].includes(o.orderStatus) ? (
-                          <Button
-                            size="sm"
+                          <BookViaDropdown
+                            label="Book via"
                             variant="outline"
-                            className="h-7 text-xs"
-                            onClick={() => void bookCourier([o.id])}
-                          >
-                            <Truck className="size-3" /> Book
-                          </Button>
+                            buttonClassName="h-7 text-xs"
+                            onSelect={(provider) =>
+                              void bookCourier([o.id], provider)
+                            }
+                          />
                         ) : (
                           <span className="text-xs text-muted-foreground">—</span>
                         )}
@@ -970,13 +1042,13 @@ export default function AdminOrdersPage() {
         selectedCount={selectedIds.length}
         onClear={() => setSelectedIds([])}
       >
-        <Button
-          size="sm"
-          className="rounded-full"
-          onClick={() => void bookCourier(selectedIds)}
-        >
-          <Truck className="size-3.5" /> Book Courier ({selectedIds.length})
-        </Button>
+        <BookViaDropdown
+          label={`Book via (${selectedIds.length})`}
+          variant="default"
+          direction="up"
+          buttonClassName="rounded-full"
+          onSelect={(provider) => void bookCourier(selectedIds, provider)}
+        />
       </FloatingBulkDock>
 
       {/* Internal Staff Note Slide-Over */}

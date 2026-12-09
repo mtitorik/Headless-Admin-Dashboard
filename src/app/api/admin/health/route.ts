@@ -33,6 +33,7 @@ export async function GET(req: NextRequest) {
     const rawSurface = searchParams.get("surface");
     const rawRange = searchParams.get("range");
     const includePing = searchParams.get("ping") !== "0";
+    const forceFresh = searchParams.get("fresh") === "1";
 
     const surface =
       rawSurface === "admin" || rawSurface === "storefront"
@@ -44,6 +45,7 @@ export async function GET(req: NextRequest) {
       surface,
       range,
       includeStorefrontPing: includePing,
+      forceFresh,
     });
     return ok(summary);
   } catch (err) {

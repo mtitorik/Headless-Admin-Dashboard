@@ -16,7 +16,7 @@ export function TopPerformersBox({
   topCategory?: { categoryName: string; revenue: number; orderCount: number };
 }) {
   return (
-    <div className="flex flex-col justify-between gap-4 rounded-xl border border-border bg-card p-5 shadow-2xs dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04),0_1px_2px_rgba(0,0,0,0.35)]">
+    <div className="flex flex-col justify-between gap-3 rounded-xl border border-border bg-card p-5 shadow-2xs dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04),0_1px_2px_rgba(0,0,0,0.35)]">
       <div className="flex items-center justify-between">
         <h2 className="text-sm font-semibold text-foreground">Top Performers</h2>
         <Link
@@ -27,7 +27,7 @@ export function TopPerformersBox({
         </Link>
       </div>
 
-      <div className="space-y-2.5 text-xs">
+      <div className="space-y-2 text-xs">
         <div className="rounded-xl border border-border/70 bg-secondary/35 p-3.5">
           <p className="text-[10.5px] font-medium uppercase tracking-wider text-muted-foreground">
             Most Sold Product

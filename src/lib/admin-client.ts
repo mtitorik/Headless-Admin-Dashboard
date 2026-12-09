@@ -36,11 +36,26 @@ export async function adminFetch<T>(
   const json = (await res.json()) as {
     ok: boolean;
     data?: T;
-    error?: { message: string; code?: string };
+    error?: {
+      message: string;
+      code?: string;
+      details?: Array<{ path?: string; message?: string }>;
+    };
   };
 
   if (!res.ok || !json.ok) {
-    throw new Error(json.error?.message ?? `Request failed (${res.status})`);
+    const detailText = Array.isArray(json.error?.details)
+      ? json.error.details
+          .map((d) =>
+            d?.path ? `${d.path}: ${d.message ?? "invalid"}` : d?.message
+          )
+          .filter(Boolean)
+          .join("; ")
+      : "";
+    const msg = detailText
+      ? `${json.error?.message ?? "Validation failed"} — ${detailText}`
+      : (json.error?.message ?? `Request failed (${res.status})`);
+    throw new Error(msg);
   }
 
   return json.data as T;

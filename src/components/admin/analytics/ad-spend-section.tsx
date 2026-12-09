@@ -49,42 +49,84 @@ export function AdSpendSection({
     <BentoGrid>
       <BentoBox colSpan={{ md: 2, xl: 4 }} title="Log Daily Ad Spend">
         <form onSubmit={onAddSpend} className="space-y-3">
-          <Input
-            type="date"
-            required
-            value={spendForm.spendDate}
-            onChange={(e) =>
-              onSpendFormChange({ ...spendForm, spendDate: e.target.value })
-            }
-          />
-          <Input
-            required
-            placeholder="Channel / utm_source (e.g. facebook, google)"
-            value={spendForm.channel}
-            onChange={(e) =>
-              onSpendFormChange({ ...spendForm, channel: e.target.value })
-            }
-          />
-          <Input
-            placeholder="Campaign Name (optional)"
-            value={spendForm.campaignName}
-            onChange={(e) =>
-              onSpendFormChange({ ...spendForm, campaignName: e.target.value })
-            }
-          />
-          <Input
-            required
-            type="number"
-            step="0.01"
-            placeholder="Amount (৳)"
-            value={spendForm.amount}
-            onChange={(e) =>
-              onSpendFormChange({ ...spendForm, amount: e.target.value })
-            }
-          />
-          <Button type="submit" className="w-full">
-            <Plus className="h-4 w-4" /> Log Ad Spend
-          </Button>
+          <div>
+            <label
+              htmlFor="ad-spend-date"
+              className="mb-1 block text-[11px] font-medium text-muted-foreground"
+            >
+              Spend Date *
+            </label>
+            <Input
+              id="ad-spend-date"
+              name="spendDate"
+              type="date"
+              required
+              value={spendForm.spendDate}
+              onChange={(e) =>
+                onSpendFormChange({ ...spendForm, spendDate: e.target.value })
+              }
+            />
+          </div>
+          <div>
+            <label
+              htmlFor="ad-spend-channel"
+              className="mb-1 block text-[11px] font-medium text-muted-foreground"
+            >
+              Channel / UTM Source *
+            </label>
+            <Input
+              id="ad-spend-channel"
+              name="channel"
+              required
+              placeholder="e.g. facebook, google, tiktok"
+              value={spendForm.channel}
+              onChange={(e) =>
+                onSpendFormChange({ ...spendForm, channel: e.target.value })
+              }
+            />
+          </div>
+          <div>
+            <label
+              htmlFor="ad-spend-campaign"
+              className="mb-1 block text-[11px] font-medium text-muted-foreground"
+            >
+              Campaign Name (Optional)
+            </label>
+            <Input
+              id="ad-spend-campaign"
+              name="campaignName"
+              placeholder="e.g. Eid Flash Sale"
+              value={spendForm.campaignName}
+              onChange={(e) =>
+                onSpendFormChange({ ...spendForm, campaignName: e.target.value })
+              }
+            />
+          </div>
+          <div>
+            <label
+              htmlFor="ad-spend-amount"
+              className="mb-1 block text-[11px] font-medium text-muted-foreground"
+            >
+              Amount (৳) *
+            </label>
+            <Input
+              id="ad-spend-amount"
+              name="amount"
+              required
+              type="number"
+              step="0.01"
+              placeholder="0.00"
+              value={spendForm.amount}
+              onChange={(e) =>
+                onSpendFormChange({ ...spendForm, amount: e.target.value })
+              }
+            />
+          </div>
+          <div className="pt-1">
+            <Button type="submit" className="w-full">
+              <Plus className="h-4 w-4" /> Log Ad Spend
+            </Button>
+          </div>
         </form>
       </BentoBox>
 

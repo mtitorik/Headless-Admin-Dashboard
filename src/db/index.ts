@@ -18,7 +18,7 @@ function createPool(): Pool {
   }
   return new Pool({
     connectionString,
-    max: 15,
+    max: 25,
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 5_000,
     statement_timeout: 15_000,

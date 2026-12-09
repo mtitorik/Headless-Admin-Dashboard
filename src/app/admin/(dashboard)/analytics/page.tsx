@@ -5,6 +5,21 @@ import { adminFetch } from "@/lib/admin-client";
 import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { AdSpendSection } from "@/components/admin/analytics/ad-spend-section";
+import { DailyProfitTrendChart } from "@/components/admin/analytics/daily-profit-trend-chart";
+import { OrdersPaymentPanel } from "@/components/admin/analytics/orders-payment-panel";
+import { ProductWishlistIntentTable } from "@/components/admin/analytics/product-wishlist-intent-table";
+import { UnitEconomicsStrip } from "@/components/admin/analytics/unit-economics-strip";
+import { ZoneAndReturnsPanels } from "@/components/admin/analytics/zone-returns-panels";
+import { TrafficOverviewBox } from "@/components/admin/overview/traffic-overview-box";
+import type {
+  CartSummaryData,
+  CustomerLoyaltyData,
+  OrderBreakdownData,
+  ReturnsSummaryData,
+  TrafficSummaryData,
+  WishlistSummaryData,
+  ZonePerformanceItem,
+} from "@/components/admin/overview/overview-types";
 import { BentoGrid } from "@/components/admin/bento-grid";
 import {
   InteractiveInsightDonut,
@@ -102,6 +117,13 @@ interface AnalyticsOverview {
     adSpend: string;
     roas: number | null;
   }>;
+  orderBreakdown?: OrderBreakdownData;
+  wishlistSummary?: WishlistSummaryData;
+  cartSummary?: CartSummaryData;
+  zonePerformance?: ZonePerformanceItem[];
+  returnsSummary?: ReturnsSummaryData;
+  customerLoyalty?: CustomerLoyaltyData;
+  trafficSummary?: TrafficSummaryData;
 }
 
 interface AdSpendLog {
@@ -299,76 +321,105 @@ export default function AdminAnalyticsPage() {
   }, [overview, donutMode, rangePreset, customStart, customEnd]);
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-end gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <SegmentedTabs
-            layoutId="analytics-date-range"
-            value={rangePreset}
-            onChange={setRangePreset}
-            items={[
-              { value: "7", label: "7 Days" },
-              { value: "30", label: "30 Days" },
-              { value: "90", label: "90 Days" },
-              { value: "custom", label: "Custom" },
-            ]}
-          />
-          {rangePreset === "custom" ? (
-            <div className="flex items-center gap-1.5">
-              <Input
-                type="date"
-                className="h-8 w-36 text-xs"
-                value={customStart}
-                onChange={(e) => setCustomStart(e.target.value)}
-              />
-              <span className="text-xs text-muted-foreground">→</span>
-              <Input
-                type="date"
-                className="h-8 w-36 text-xs"
-                value={customEnd}
-                onChange={(e) => setCustomEnd(e.target.value)}
-              />
-            </div>
-          ) : null}
+    <div className="space-y-7">
+      {/* Group 1: Profitability & Unit Economics */}
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+            Profitability &amp; Unit Economics
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <SegmentedTabs
+              layoutId="analytics-date-range"
+              value={rangePreset}
+              onChange={setRangePreset}
+              items={[
+                { value: "7", label: "7 Days" },
+                { value: "30", label: "30 Days" },
+                { value: "90", label: "90 Days" },
+                { value: "custom", label: "Custom" },
+              ]}
+            />
+            {rangePreset === "custom" ? (
+              <div className="flex items-center gap-1.5">
+                <Input
+                  type="date"
+                  className="h-8 w-36 text-xs"
+                  value={customStart}
+                  onChange={(e) => setCustomStart(e.target.value)}
+                />
+                <span className="text-xs text-muted-foreground">→</span>
+                <Input
+                  type="date"
+                  className="h-8 w-36 text-xs"
+                  value={customEnd}
+                  onChange={(e) => setCustomEnd(e.target.value)}
+                />
+              </div>
+            ) : null}
+          </div>
         </div>
+
+        {error ? (
+          <div className="rounded-2xl border border-rose-500/25 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-700 dark:bg-rose-500/15 dark:text-rose-300">
+            {error}
+          </div>
+        ) : null}
+
+        <UnitEconomicsStrip
+          sym="৳"
+          profitability={overview?.profitability}
+          orderBreakdown={overview?.orderBreakdown}
+          wishlistSummary={overview?.wishlistSummary}
+        />
+
+        <InteractiveInsightDonut
+          title={donutConfig.title}
+          subtitle={donutConfig.subtitle}
+          centerLabel={donutConfig.centerLabel}
+          showCurrency={donutConfig.showCurrency}
+          currencySymbol="৳"
+          anchorCard={donutConfig.anchorCard}
+          data={donutConfig.data}
+          headerRight={
+            <SegmentedTabs
+              layoutId="analytics-donut-mode"
+              value={donutMode}
+              onChange={setDonutMode}
+              items={[
+                { value: "profit", label: "Profit & Cost" },
+                { value: "channels", label: "UTM Channels" },
+                { value: "funnel", label: "Funnel Mix" },
+              ]}
+            />
+          }
+        />
+
+        <DailyProfitTrendChart
+          sym="৳"
+          dailyFinancials={overview?.orderBreakdown?.dailyFinancials ?? []}
+        />
       </div>
 
-      {error ? (
-        <div className="rounded-2xl border border-rose-500/25 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-700 dark:bg-rose-500/15 dark:text-rose-300">
-          {error}
-        </div>
-      ) : null}
+      {/* Group 2: Traffic & Storefront Funnel */}
+      <div className="space-y-3">
+        <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+          Traffic &amp; Storefront Funnel
+        </p>
+        <TrafficOverviewBox trafficSummary={overview?.trafficSummary} />
+        <FunnelAnalyticsPanel
+          funnel={overview?.funnel ?? []}
+          attributedWindows={overview?.attributedWindows ?? []}
+          dailyTrend={overview?.dailyTrend ?? []}
+        />
+      </div>
 
-      <InteractiveInsightDonut
-        title={donutConfig.title}
-        subtitle={donutConfig.subtitle}
-        centerLabel={donutConfig.centerLabel}
-        showCurrency={donutConfig.showCurrency}
-        currencySymbol="৳"
-        anchorCard={donutConfig.anchorCard}
-        data={donutConfig.data}
-        headerRight={
-          <SegmentedTabs
-            layoutId="analytics-donut-mode"
-            value={donutMode}
-            onChange={setDonutMode}
-            items={[
-              { value: "profit", label: "Profit & Cost" },
-              { value: "channels", label: "UTM Channels" },
-              { value: "funnel", label: "Funnel Mix" },
-            ]}
-          />
-        }
-      />
-
-      <FunnelAnalyticsPanel
-        funnel={overview?.funnel ?? []}
-        attributedWindows={overview?.attributedWindows ?? []}
-        dailyTrend={overview?.dailyTrend ?? []}
-      />
-
-      {/* Merchandising, Category & Offer Performance Leaderboards */}
-      <BentoGrid>
+      {/* Group 3: Orders, Merchandising & Returns */}
+      <div className="space-y-3">
+        <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+          Orders, Merchandising &amp; Returns
+        </p>
+        <BentoGrid>
         {/* Top Products Leaderboard */}
         <Card className="col-span-1 md:col-span-3 xl:col-span-6">
           <CardHeader className="flex-row flex-wrap items-center justify-between gap-2">
@@ -496,6 +547,23 @@ export default function AdminAnalyticsPage() {
         </Card>
 
         {/* Offers & Coupons Performance */}
+        <OrdersPaymentPanel
+          sym="৳"
+          orderBreakdown={overview?.orderBreakdown}
+        />
+
+        <ProductWishlistIntentTable
+          sym="৳"
+          productFunnel={overview?.productFunnel ?? []}
+          wishlistSummary={overview?.wishlistSummary}
+        />
+
+        <ZoneAndReturnsPanels
+          sym="৳"
+          zonePerformance={overview?.zonePerformance}
+          returnsSummary={overview?.returnsSummary}
+        />
+
         <Card className="col-span-1 md:col-span-6 xl:col-span-12">
           <CardHeader>
             <CardTitle>Offer &amp; Coupon Performance</CardTitle>
@@ -567,19 +635,26 @@ export default function AdminAnalyticsPage() {
           </CardContent>
         </Card>
       </BentoGrid>
+      </div>
 
-      <AdSpendSection
-        spendForm={spendForm}
-        onSpendFormChange={setSpendForm}
-        onAddSpend={handleAddSpend}
-        adLogs={adLogs}
-        adSpendRange={adSpendRange}
-        onRangeChange={setAdSpendRange}
-        onDeleteLog={async (id) => {
-          await adminFetch(`/api/admin/ad-spend/${id}`, { method: "DELETE" });
-          await load();
-        }}
-      />
+      {/* Group 4: Ad Spend Management */}
+      <div className="space-y-3">
+        <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+          Ad Spend Log
+        </p>
+        <AdSpendSection
+          spendForm={spendForm}
+          onSpendFormChange={setSpendForm}
+          onAddSpend={handleAddSpend}
+          adLogs={adLogs}
+          adSpendRange={adSpendRange}
+          onRangeChange={setAdSpendRange}
+          onDeleteLog={async (id) => {
+            await adminFetch(`/api/admin/ad-spend/${id}`, { method: "DELETE" });
+            await load();
+          }}
+        />
+      </div>
     </div>
   );
 }

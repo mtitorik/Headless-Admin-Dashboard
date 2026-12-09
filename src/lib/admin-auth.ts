@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { cookies } from "next/headers";
 import { type NextRequest, type NextResponse } from "next/server";
 import { safeSecretEquals } from "@/lib/api-auth";
@@ -52,11 +53,13 @@ export function clearAdminAuthCookies(res: NextResponse): void {
   });
 }
 
-export async function getCurrentAdmin(): Promise<AuthenticatedAdmin | null> {
-  const cookieStore = await cookies();
-  const token = cookieStore.get(ADMIN_SESSION_COOKIE)?.value;
-  return getStaffSession(token);
-}
+export const getCurrentAdmin = cache(
+  async (): Promise<AuthenticatedAdmin | null> => {
+    const cookieStore = await cookies();
+    const token = cookieStore.get(ADMIN_SESSION_COOKIE)?.value;
+    return getStaffSession(token);
+  }
+);
 
 export async function requireAdminApi(
   req: NextRequest,

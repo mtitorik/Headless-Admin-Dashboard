@@ -161,11 +161,14 @@ export function OverviewToolbar({
                 </button>
               </div>
 
+              <div className="hidden h-5 w-px bg-border sm:block" />
+
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
                 onClick={onResetLayout}
+                className="text-muted-foreground hover:text-foreground"
               >
                 <RotateCcw className="size-3.5" />
                 Reset Default

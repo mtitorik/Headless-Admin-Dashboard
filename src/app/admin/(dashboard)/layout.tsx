@@ -1,18 +1,40 @@
 import "../admin-theme.css";
 import { Suspense } from "react";
-import { and, count, eq, gt, inArray, lte } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
-import {
-  inventoryLevels,
-  orders,
-  productReviews,
-  returnRequests,
-  stockReservations,
-} from "@/db/schema";
 import { getCurrentAdmin } from "@/lib/admin-auth";
+import { getOrSetCache } from "@/lib/ttl-cache";
 import { getStoreSettings } from "@/modules/cms/cms.service";
 import { AdminShell } from "@/components/admin/admin-shell";
+
+async function getSidebarLiveCounts() {
+  return getOrSetCache("admin:sidebar-counts", 15_000, async () => {
+    const now = new Date();
+    const result = await db.execute(sql`
+      SELECT
+        (SELECT COUNT(*)::int FROM orders WHERE order_status IN ('pending', 'confirmed', 'pending_delivery_fee')) AS unbooked_orders,
+        (SELECT COUNT(*)::int FROM return_requests WHERE status = 'requested') AS pending_returns,
+        (SELECT COUNT(*)::int FROM product_reviews WHERE status = 'pending') AS pending_reviews,
+        (SELECT COUNT(*)::int FROM inventory_levels WHERE available_qty <= low_stock_threshold) AS low_stock_variants,
+        (SELECT COUNT(*)::int FROM stock_reservations WHERE status = 'active' AND expires_at > ${now}) AS active_stock_locks
+    `);
+    const row = (result.rows[0] ?? {}) as {
+      unbooked_orders?: number;
+      pending_returns?: number;
+      pending_reviews?: number;
+      low_stock_variants?: number;
+      active_stock_locks?: number;
+    };
+    return {
+      unbookedOrders: Number(row.unbooked_orders ?? 0),
+      pendingReturns: Number(row.pending_returns ?? 0),
+      pendingReviews: Number(row.pending_reviews ?? 0),
+      lowStockVariants: Number(row.low_stock_variants ?? 0),
+      activeStockLocks: Number(row.active_stock_locks ?? 0),
+    };
+  });
+}
 
 export default async function AdminDashboardLayout({
   children,
@@ -24,47 +46,9 @@ export default async function AdminDashboardLayout({
     redirect("/admin/login");
   }
 
-  const now = new Date();
-  const [
-    settings,
-    unbookedRows,
-    pendingReturnRows,
-    pendingReviewRows,
-    lowStockRows,
-    activeLockRows,
-  ] = await Promise.all([
+  const [settings, liveCounts] = await Promise.all([
     getStoreSettings(),
-    db
-      .select({ value: count() })
-      .from(orders)
-      .where(
-        inArray(orders.orderStatus, [
-          "pending",
-          "confirmed",
-          "pending_delivery_fee",
-        ])
-      ),
-    db
-      .select({ value: count() })
-      .from(returnRequests)
-      .where(eq(returnRequests.status, "requested")),
-    db
-      .select({ value: count() })
-      .from(productReviews)
-      .where(eq(productReviews.status, "pending")),
-    db
-      .select({ value: count() })
-      .from(inventoryLevels)
-      .where(lte(inventoryLevels.availableQty, inventoryLevels.lowStockThreshold)),
-    db
-      .select({ value: count() })
-      .from(stockReservations)
-      .where(
-        and(
-          eq(stockReservations.status, "active"),
-          gt(stockReservations.expiresAt, now)
-        )
-      ),
+    getSidebarLiveCounts(),
   ]);
 
   return (
@@ -72,13 +56,7 @@ export default async function AdminDashboardLayout({
       <AdminShell
         user={session.user}
         storeName={settings.storeName}
-        liveCounts={{
-          unbookedOrders: unbookedRows[0]?.value ?? 0,
-          pendingReturns: pendingReturnRows[0]?.value ?? 0,
-          pendingReviews: pendingReviewRows[0]?.value ?? 0,
-          lowStockVariants: lowStockRows[0]?.value ?? 0,
-          activeStockLocks: activeLockRows[0]?.value ?? 0,
-        }}
+        liveCounts={liveCounts}
       >
         {children}
       </AdminShell>

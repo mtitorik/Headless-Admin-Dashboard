@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { usePathname } from "next/navigation";
+import { getCsrfToken } from "@/lib/admin-client";
 
 function getOrCreateSessionId() {
   try {
@@ -22,14 +23,16 @@ function getOrCreateSessionId() {
 
 function sendBeaconPayload(body: unknown) {
   try {
+    const csrf = getCsrfToken();
+    if (!csrf) return;
     const json = JSON.stringify(body);
-    if (typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function") {
-      const blob = new Blob([json], { type: "application/json" });
-      if (navigator.sendBeacon("/api/admin/health/beacon", blob)) return;
-    }
     void fetch("/api/admin/health/beacon", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+        "x-csrf-token": csrf,
+      },
       body: json,
       keepalive: true,
     }).catch(() => {});
@@ -59,7 +62,7 @@ export function AdminHealthTracker() {
     };
 
     sendHeartbeat();
-    const interval = window.setInterval(sendHeartbeat, 30_000);
+    const interval = window.setInterval(sendHeartbeat, 60_000);
     return () => window.clearInterval(interval);
   }, [pathname]);
 

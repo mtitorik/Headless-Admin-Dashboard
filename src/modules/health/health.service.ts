@@ -4,6 +4,7 @@ import net from "node:net";
 import { and, count, desc, eq, gte, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
+import { getOrSetCache, invalidateCache } from "@/lib/ttl-cache";
 import {
   crashReports,
   healthSettings,
@@ -404,9 +405,13 @@ export async function getSystemHealthSummary(options?: {
   surface?: "all" | HealthSurface;
   range?: "24h" | "7d";
   includeStorefrontPing?: boolean;
+  forceFresh?: boolean;
 }) {
   const surface = options?.surface ?? "all";
   const range = options?.range ?? "24h";
+  const includePing = Boolean(options?.includeStorefrontPing);
+
+  const loadSummary = async () => {
   const hours = range === "7d" ? 24 * 7 : 24;
 
   const activeCutoff = new Date(Date.now() - 90 * 1000);
@@ -620,6 +625,18 @@ export async function getSystemHealthSummary(options?: {
       retentionDays: settings.retentionDays,
     },
   };
+  };
+
+  if (includePing) {
+    return loadSummary();
+  }
+
+  return getOrSetCache(
+    `health:summary:${surface}:${range}`,
+    15_000,
+    loadSummary,
+    { forceFresh: options?.forceFresh }
+  );
 }
 
 export async function updateCrashStatus(
@@ -631,5 +648,6 @@ export async function updateCrashStatus(
     .set({ status })
     .where(eq(crashReports.id, id))
     .returning();
+  invalidateCache("health:summary:");
   return updated ?? null;
 }
