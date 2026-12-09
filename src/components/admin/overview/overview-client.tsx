@@ -19,11 +19,13 @@ import {
   DASHBOARD_WIDGET_REGISTRY,
   DEFAULT_DASHBOARD_LAYOUT,
   mergeDashboardLayout,
+  type DashboardWidgetMeta,
 } from "@/lib/dashboard-layout";
 import { BentoGrid } from "@/components/admin/bento-grid";
 import { DashboardWidgetShell } from "@/components/admin/dashboard-widget-shell";
 import { KpiBentoCard } from "@/components/admin/kpi-bento-card";
 import { ActionQueueBox } from "@/components/admin/overview/action-queue-box";
+import { AddWidgetDrawer } from "@/components/admin/overview/add-widget-drawer";
 import { ConversionFunnelChartBox } from "@/components/admin/overview/conversion-funnel-chart-box";
 import { FulfillmentHealthBox } from "@/components/admin/overview/fulfillment-health-box";
 import { LowStockWatchlistBox } from "@/components/admin/overview/low-stock-watchlist-box";
@@ -92,6 +94,9 @@ export function OverviewClient({
     initialLayout
   );
   const [customizing, setCustomizing] = React.useState(false);
+  const [addWidgetOpen, setAddWidgetOpen] = React.useState(false);
+  const [draggingWidget, setDraggingWidget] =
+    React.useState<DashboardWidgetMeta | null>(null);
   const [actionQueueAutoH, setActionQueueAutoH] = React.useState<number | null>(
     null
   );
@@ -549,8 +554,21 @@ export function OverviewClient({
         layoutPref={layoutPref}
         onSetDensity={setDensity}
         onSetTrendDays={setTrendDays}
-        onToggleWidget={(id, visible) => updateWidget(id, { hidden: visible })}
+        onOpenAddWidget={() => setAddWidgetOpen(true)}
         onResetLayout={() => void resetLayout()}
+      />
+
+      <AddWidgetDrawer
+        open={addWidgetOpen}
+        onClose={() => {
+          setAddWidgetOpen(false);
+          setDraggingWidget(null);
+        }}
+        layoutPref={layoutPref}
+        isDragging={Boolean(draggingWidget)}
+        onToggleWidget={(id, visible) => updateWidget(id, { hidden: visible })}
+        onDragWidgetStart={(meta) => setDraggingWidget(meta)}
+        onDragWidgetEnd={() => setDraggingWidget(null)}
       />
 
       {error ? (
@@ -614,6 +632,40 @@ export function OverviewClient({
             resizeConfig={{
               enabled: customizing,
               handles: ["se", "e", "s"],
+            }}
+            dropConfig={{
+              enabled: Boolean(draggingWidget),
+              defaultItem: {
+                i: "__dropping__",
+                w: draggingWidget?.defaultPos.w ?? 8,
+                h: draggingWidget?.defaultPos.h ?? 6,
+              },
+            }}
+            onDrop={(nextLayout, droppedItem) => {
+              if (!draggingWidget || !droppedItem) return;
+              const targetId = draggingWidget.id;
+              const byId = new Map(nextLayout.map((item) => [item.i, item]));
+              persistLayout({
+                ...layoutPref,
+                widgets: layoutPref.widgets.map((w) => {
+                  if (w.id === targetId) {
+                    return {
+                      ...w,
+                      x: droppedItem.x,
+                      y: droppedItem.y,
+                      w: droppedItem.w,
+                      h: droppedItem.h,
+                      hidden: false,
+                    };
+                  }
+                  const item = byId.get(w.id);
+                  return item
+                    ? { ...w, x: item.x, y: item.y, w: item.w, h: item.h }
+                    : w;
+                }),
+              });
+              setDraggingWidget(null);
+              setAddWidgetOpen(false);
             }}
             onDragStop={syncFromRgl}
             onResizeStop={syncFromRgl}

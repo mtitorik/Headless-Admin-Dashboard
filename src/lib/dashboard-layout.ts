@@ -26,10 +26,29 @@ export type DashboardWidgetId =
   | "recent_orders"
   | "traffic_overview";
 
+export type DashboardWidgetCategory =
+  | "Performance"
+  | "Operations"
+  | "Audience Insights"
+  | "Financials"
+  | "Merchandising";
+
+export type DashboardWidgetPreviewType =
+  | "kpi"
+  | "bars"
+  | "donut"
+  | "trend"
+  | "funnel"
+  | "pipeline"
+  | "feed"
+  | "traffic";
+
 export interface DashboardWidgetMeta {
   id: DashboardWidgetId;
   title: string;
   description: string;
+  category: DashboardWidgetCategory;
+  previewType: DashboardWidgetPreviewType;
   defaultPos: { x: number; y: number; w: number; h: number };
   minW: number;
   minH: number;
@@ -43,6 +62,8 @@ export const DASHBOARD_WIDGET_REGISTRY: DashboardWidgetMeta[] = [
     id: "kpi_sales",
     title: "Total Sales",
     description: "Gross & net sales KPI and RTO count",
+    category: "Financials",
+    previewType: "kpi",
     defaultPos: { x: 0, y: 0, w: 6, h: 4 },
     minW: 4,
     minH: 3,
@@ -51,6 +72,8 @@ export const DASHBOARD_WIDGET_REGISTRY: DashboardWidgetMeta[] = [
     id: "kpi_profit",
     title: "Net Profit",
     description: "True net profit & margin after costs",
+    category: "Financials",
+    previewType: "kpi",
     defaultPos: { x: 6, y: 0, w: 6, h: 4 },
     minW: 4,
     minH: 3,
@@ -59,6 +82,8 @@ export const DASHBOARD_WIDGET_REGISTRY: DashboardWidgetMeta[] = [
     id: "kpi_views",
     title: "Product Views & Conv.",
     description: "Storefront views, impressions & conversion",
+    category: "Audience Insights",
+    previewType: "kpi",
     defaultPos: { x: 12, y: 0, w: 6, h: 4 },
     minW: 4,
     minH: 3,
@@ -67,6 +92,8 @@ export const DASHBOARD_WIDGET_REGISTRY: DashboardWidgetMeta[] = [
     id: "kpi_delivery",
     title: "Delivery & Repeat",
     description: "Delivery success, repeat buyers & stock locks",
+    category: "Operations",
+    previewType: "kpi",
     defaultPos: { x: 18, y: 0, w: 6, h: 4 },
     minW: 4,
     minH: 3,
@@ -75,6 +102,8 @@ export const DASHBOARD_WIDGET_REGISTRY: DashboardWidgetMeta[] = [
     id: "action_queue",
     title: "Action Queue",
     description: "Pending operational tasks & alerts",
+    category: "Operations",
+    previewType: "feed",
     defaultPos: { x: 0, y: 4, w: 24, h: 6 },
     minW: 6,
     minH: 2,
@@ -83,6 +112,8 @@ export const DASHBOARD_WIDGET_REGISTRY: DashboardWidgetMeta[] = [
     id: "revenue_profit_breakdown",
     title: "Revenue vs. Net Profit",
     description: "Waterfall chart from Gross Sales to Net Profit",
+    category: "Financials",
+    previewType: "bars",
     defaultPos: { x: 0, y: 9, w: 16, h: 10 },
     minW: 8,
     minH: 7,
@@ -91,6 +122,8 @@ export const DASHBOARD_WIDGET_REGISTRY: DashboardWidgetMeta[] = [
     id: "fulfillment_health",
     title: "Fulfillment & Retention",
     description: "Delivery rate, RTO return & repeat buyers",
+    category: "Performance",
+    previewType: "donut",
     defaultPos: { x: 16, y: 9, w: 8, h: 10 },
     minW: 6,
     minH: 7,
@@ -99,6 +132,8 @@ export const DASHBOARD_WIDGET_REGISTRY: DashboardWidgetMeta[] = [
     id: "conversion_funnel",
     title: "Conversion Funnel",
     description: "Storefront impressions to purchase drop-off",
+    category: "Audience Insights",
+    previewType: "funnel",
     defaultPos: { x: 0, y: 19, w: 16, h: 10 },
     minW: 8,
     minH: 7,
@@ -107,6 +142,8 @@ export const DASHBOARD_WIDGET_REGISTRY: DashboardWidgetMeta[] = [
     id: "top_performers",
     title: "Top Performers",
     description: "Most sold, highest profit & top category",
+    category: "Merchandising",
+    previewType: "feed",
     defaultPos: { x: 16, y: 19, w: 8, h: 10 },
     minW: 6,
     minH: 7,
@@ -115,6 +152,8 @@ export const DASHBOARD_WIDGET_REGISTRY: DashboardWidgetMeta[] = [
     id: "traffic_overview",
     title: "Traffic & Live Health",
     description: "Visitors, sources, devices, active pages & site health telemetry",
+    category: "Audience Insights",
+    previewType: "traffic",
     defaultPos: { x: 0, y: 31, w: 24, h: 5 },
     minW: 8,
     minH: 4,
@@ -123,6 +162,8 @@ export const DASHBOARD_WIDGET_REGISTRY: DashboardWidgetMeta[] = [
     id: "quick_shortcuts",
     title: "Quick Shortcuts",
     description: "1-click links to Orders, Catalog, Offers & Health",
+    category: "Operations",
+    previewType: "pipeline",
     defaultPos: { x: 0, y: 35, w: 12, h: 6 },
     minW: 6,
     minH: 4,
@@ -132,6 +173,8 @@ export const DASHBOARD_WIDGET_REGISTRY: DashboardWidgetMeta[] = [
     id: "low_stock_watchlist",
     title: "Low Stock Watchlist",
     description: "Inventory alerts & stock reservation status",
+    category: "Merchandising",
+    previewType: "feed",
     defaultPos: { x: 12, y: 35, w: 12, h: 6 },
     minW: 6,
     minH: 4,
@@ -141,6 +184,8 @@ export const DASHBOARD_WIDGET_REGISTRY: DashboardWidgetMeta[] = [
     id: "order_status_pipeline",
     title: "Orders Pipeline",
     description: "Live order counts by status, today's orders & AOV",
+    category: "Operations",
+    previewType: "pipeline",
     defaultPos: { x: 0, y: 38, w: 24, h: 6 },
     minW: 8,
     minH: 5,
@@ -149,6 +194,8 @@ export const DASHBOARD_WIDGET_REGISTRY: DashboardWidgetMeta[] = [
     id: "orders_aov_chart",
     title: "Orders & AOV Trend",
     description: "Daily order volume & average order value chart",
+    category: "Performance",
+    previewType: "trend",
     defaultPos: { x: 0, y: 44, w: 14, h: 10 },
     minW: 8,
     minH: 7,
@@ -157,6 +204,8 @@ export const DASHBOARD_WIDGET_REGISTRY: DashboardWidgetMeta[] = [
     id: "wishlist_insights",
     title: "Wishlist Insights",
     description: "Wishlist count, potential value, trend & top saved items",
+    category: "Merchandising",
+    previewType: "trend",
     defaultPos: { x: 14, y: 44, w: 10, h: 10 },
     minW: 8,
     minH: 7,
@@ -165,6 +214,8 @@ export const DASHBOARD_WIDGET_REGISTRY: DashboardWidgetMeta[] = [
     id: "abandoned_carts",
     title: "Abandoned Carts",
     description: "Active vs. idle carts, unrecovered value & top items",
+    category: "Merchandising",
+    previewType: "feed",
     defaultPos: { x: 0, y: 54, w: 8, h: 9 },
     minW: 6,
     minH: 6,
@@ -173,6 +224,8 @@ export const DASHBOARD_WIDGET_REGISTRY: DashboardWidgetMeta[] = [
     id: "payment_zone_mix",
     title: "Payment & Zone Mix",
     description: "COD vs. prepaid split, RTO comparison & top zones",
+    category: "Operations",
+    previewType: "bars",
     defaultPos: { x: 8, y: 54, w: 8, h: 9 },
     minW: 6,
     minH: 6,
@@ -181,6 +234,8 @@ export const DASHBOARD_WIDGET_REGISTRY: DashboardWidgetMeta[] = [
     id: "customer_loyalty",
     title: "Customer & Loyalty",
     description: "New vs. repeat buyers, wallet credits, coins & risk flags",
+    category: "Audience Insights",
+    previewType: "donut",
     defaultPos: { x: 16, y: 54, w: 8, h: 9 },
     minW: 6,
     minH: 6,
@@ -189,6 +244,8 @@ export const DASHBOARD_WIDGET_REGISTRY: DashboardWidgetMeta[] = [
     id: "recent_orders",
     title: "Recent Orders",
     description: "Live feed of the latest incoming orders",
+    category: "Operations",
+    previewType: "feed",
     defaultPos: { x: 0, y: 63, w: 24, h: 9 },
     minW: 8,
     minH: 6,

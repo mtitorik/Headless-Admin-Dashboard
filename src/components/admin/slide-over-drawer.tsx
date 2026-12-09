@@ -14,6 +14,7 @@ export function SlideOverDrawer({
   badge,
   headerActions,
   size = "lg",
+  dimmedForDrag = false,
   children,
 }: {
   open: boolean;
@@ -23,6 +24,7 @@ export function SlideOverDrawer({
   badge?: React.ReactNode;
   headerActions?: React.ReactNode;
   size?: "md" | "lg" | "xl";
+  dimmedForDrag?: boolean;
   children: React.ReactNode;
 }) {
   React.useEffect(() => {
@@ -43,7 +45,12 @@ export function SlideOverDrawer({
   return (
     <AnimatePresence>
       {open ? (
-        <div className="fixed inset-0 z-50 flex justify-end">
+        <div
+          className={cn(
+            "fixed inset-0 z-50 flex justify-end transition-opacity duration-150",
+            dimmedForDrag && "pointer-events-none opacity-15"
+          )}
+        >
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
